@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --bg: #f5f2ea;
+  --surface: #fffdf8;
+  --border: #e3dccd;
+  --text-1: #24211c;
+  --text-2: #6b655a;
+  --text-3: #9a9284;
+  --accent: #a6402f;
+  --accent-strong: #8a3324;
+  --hover: rgba(36, 33, 28, 0.05);
+  --selected: rgba(166, 64, 47, 0.1);
+  --overlay: rgba(36, 33, 28, 0.32);
+  --shadow-dialog: 0 24px 70px -40px rgba(36, 33, 28, 0.55);
+  --shadow-menu: 0 18px 40px -24px rgba(36, 33, 28, 0.4);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1a18;
+  --surface: #232220;
+  --border: #38342e;
+  --text-1: #ebe6dc;
+  --text-2: #b2aa9c;
+  --text-3: #827a6d;
+  --accent: #d0705c;
+  --accent-strong: #e0806a;
+  --hover: rgba(235, 230, 220, 0.06);
+  --selected: rgba(208, 112, 92, 0.16);
+  --overlay: rgba(0, 0, 0, 0.55);
+  --shadow-dialog: 0 24px 80px -32px rgba(0, 0, 0, 0.8);
+  --shadow-menu: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+    --bg: #1b1a18;
+    --surface: #232220;
+    --border: #38342e;
+    --text-1: #ebe6dc;
+    --text-2: #b2aa9c;
+    --text-3: #827a6d;
+    --accent: #d0705c;
+    --accent-strong: #e0806a;
+    --hover: rgba(235, 230, 220, 0.06);
+    --selected: rgba(208, 112, 92, 0.16);
+    --overlay: rgba(0, 0, 0, 0.55);
+    --shadow-dialog: 0 24px 80px -32px rgba(0, 0, 0, 0.8);
+    --shadow-menu: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--bg);
+  color: var(--text-1);
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+
+::selection {
+  background-color: var(--selected);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 999px;
+}
