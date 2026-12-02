@@ -351,7 +351,9 @@ export function MindmapEditor({
         toolBar: false,
         contextMenu: false,
         allowUndo: true,
-        overflowHidden: true,
+        // mind-elixir 4.5.2 only binds click selection, inline editing and
+        // dragging when overflowHidden is false. The injected stylesheet hides
+        // the scrollbars, so keep the default scrolling behaviour.
         theme: createTheme(),
       });
       const initResult = mind.init(initial);
@@ -366,6 +368,13 @@ export function MindmapEditor({
         setStyleColor("");
         setFontSize("");
       });
+      // Select the root so the toolbar actions work right after insertion,
+      // instead of silently doing nothing when currentNode is null.
+      try {
+        mind.selectNode(mind.findEle(initial.nodeData.id));
+      } catch {
+        // Selection is only a convenience; never block editor setup.
+      }
       if (missing) {
         setLoadMessage(t("editor.mindmap.missingRecreateHint"));
       }
