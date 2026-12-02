@@ -31,6 +31,11 @@ import { PageView } from "./features/shell/PageView";
 import { PageList } from "./features/shell/PageList";
 import { SectionTabs } from "./features/shell/SectionTabs";
 import { TopBar } from "./features/shell/TopBar";
+import {
+  EMPTY_FORMAT_STATE,
+  type EditorFormatCommand,
+  type EditorFormatState,
+} from "./features/editor/format-commands";
 import { resolveActiveLocation } from "./features/shell/navigation-model";
 import { TrashDialog } from "./features/trash/TrashDialog";
 import { WelcomeScreen } from "./features/workspace/WelcomeScreen";
@@ -214,6 +219,12 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null);
   const [outlineHeadings, setOutlineHeadings] = useState<OutlineHeading[]>([]);
   const [activeOutlinePos, setActiveOutlinePos] = useState<number | null>(null);
+  const [formatState, setFormatState] = useState<EditorFormatState>(
+    EMPTY_FORMAT_STATE,
+  );
+  const formatApplyRef = useRef<
+    ((command: EditorFormatCommand) => void) | null
+  >(null);
 
   useWindowSizeMemory();
   useIndexSync();
@@ -388,6 +399,21 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     [],
   );
 
+  const registerPageFormat = useCallback(
+    (apply: ((command: EditorFormatCommand) => void) | null) => {
+      formatApplyRef.current = apply;
+    },
+    [],
+  );
+
+  const handleFormatStateChange = useCallback((state: EditorFormatState) => {
+    setFormatState(state);
+  }, []);
+
+  const handleFormatCommand = useCallback((command: EditorFormatCommand) => {
+    formatApplyRef.current?.(command);
+  }, []);
+
   const registerOutlineJump = useCallback(
     (jump: ((pos: number) => void) | null) => {
       outlineJumpRef.current = jump;
@@ -476,9 +502,54 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         inspectorOpen={showInspector}
         onToggleInspector={handleToggleInspector}
         onOpenSettings={openSettings}
+        formatState={formatState}
+        onFormatCommand={handleFormatCommand}
       />
 
       <div className="flex min-h-0 flex-1">
+        <div
+          aria-hidden={!showSidebar}
+          className={
+            "flex h-full shrink-0 overflow-hidden transition-[width,opacity] duration-150 ease-out " +
+            (showSidebar ? "opacity-100" : "pointer-events-none opacity-0")
+          }
+          style={{ width: showSidebar ? sidebarWidth + 6 : 0 }}
+        >
+          <div className="flex h-full" style={{ width: sidebarWidth + 6 }}>
+            <Sidebar
+              workspaceName={workspace.name}
+              width={sidebarWidth}
+              onOpenSearch={openSearch}
+              onOpenPalette={openPalette}
+              onOpenSettings={openSettings}
+              onOpenTrash={() => setTrashOpen(true)}
+            />
+            <ResizeHandle
+              label={t("layout.sidebarResize")}
+              edge="left"
+              width={sidebarWidth}
+              onChange={setSidebarWidth}
+            />
+          </div>
+        </div>
+
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          <PageView
+            page={page}
+            notebookName={notebookName}
+            sectionName={sectionName}
+            focusToken={focusTitleToken}
+            reloadToken={pageReloadToken}
+            registerFlush={registerPageFlush}
+            registerInsertMindmap={registerPageInsertMindmap}
+            registerInsertDraw={registerPageInsertDraw}
+            registerFormat={registerPageFormat}
+            registerOutlineJump={registerOutlineJump}
+            revealRequest={revealRequest}
+            onOutlineChange={handleOutlineChange}
+            onActiveHeadingChange={handleActiveHeadingChange}
+            onFormatStateChange={handleFormatStateChange}
+            onRename={renamePageTitle}
         {focusMode ? null : (
           <NotebookRail
             workspaceName={workspace.name}

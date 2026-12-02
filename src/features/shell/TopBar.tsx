@@ -8,6 +8,11 @@ import {
 import { MoreMenu } from "../../components/MoreMenu";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
+import { FormatToolbar } from "../editor/FormatToolbar";
+import type {
+  EditorFormatCommand,
+  EditorFormatState,
+} from "../editor/format-commands";
 
 interface TopBarProps {
   notebookName: string | null;
@@ -22,6 +27,8 @@ interface TopBarProps {
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenSettings: () => void;
+  formatState: EditorFormatState;
+  onFormatCommand: (command: EditorFormatCommand) => void;
 }
 
 export function TopBar({
@@ -37,6 +44,8 @@ export function TopBar({
   inspectorOpen,
   onToggleInspector,
   onOpenSettings,
+  formatState,
+  onFormatCommand,
 }: TopBarProps) {
   const title = pageTitle?.trim() || t("page.untitled");
   const hasContext = Boolean(notebookName);
@@ -45,6 +54,7 @@ export function TopBar({
     <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-app px-4">
       <nav
         aria-label={t("nav.breadcrumb")}
+        className="flex min-w-0 max-w-[30%] shrink items-center gap-1.5 text-[13px] text-secondary"
         className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-secondary"
       >
         {hasContext ? (
@@ -80,6 +90,10 @@ export function TopBar({
           <span className="font-medium text-primary">{t("app.name")}</span>
         )}
       </nav>
+
+      <div className="flex min-w-0 flex-1 items-center">
+        <FormatToolbar state={formatState} onCommand={onFormatCommand} />
+      </div>
 
       <div className="flex shrink-0 items-center gap-1">
         <button

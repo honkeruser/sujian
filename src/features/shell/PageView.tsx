@@ -5,6 +5,10 @@ import * as storage from "../../lib/storage";
 import { t } from "../../locales/zh-CN";
 import { notifyError } from "../../stores/toast-store";
 import { EditorPane, type EditorPaneHandle } from "../editor/EditorPane";
+import type {
+  EditorFormatCommand,
+  EditorFormatState,
+} from "../editor/format-commands";
 import type { OutlineHeading } from "../outline/outline-model";
 import type { RevealRequest } from "../search/search-types";
 
@@ -17,12 +21,16 @@ interface PageViewProps {
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
   registerInsertMindmap?: (insert: (() => Promise<void>) | null) => void;
   registerInsertDraw?: (insert: (() => Promise<void>) | null) => void;
+  registerFormat?: (
+    apply: ((command: EditorFormatCommand) => void) | null,
+  ) => void;
   registerOutlineJump?: (
     jump: ((pos: number) => void) | null,
   ) => void;
   revealRequest?: RevealRequest | null;
   onOutlineChange?: (headings: OutlineHeading[]) => void;
   onActiveHeadingChange?: (pos: number | null) => void;
+  onFormatStateChange?: (state: EditorFormatState) => void;
   onRename: (relPath: string, title: string) => Promise<boolean>;
 }
 
@@ -35,10 +43,12 @@ export function PageView({
   registerFlush,
   registerInsertMindmap,
   registerInsertDraw,
+  registerFormat,
   registerOutlineJump,
   revealRequest,
   onOutlineChange,
   onActiveHeadingChange,
+  onFormatStateChange,
   onRename,
 }: PageViewProps) {
   const titleRef = useRef<HTMLInputElement>(null);
@@ -92,6 +102,16 @@ export function PageView({
     });
     return () => registerOutlineJump(null);
   }, [registerOutlineJump]);
+
+  useEffect(() => {
+    if (!registerFormat) {
+      return;
+    }
+    registerFormat((command) => {
+      editorRef.current?.applyFormat(command);
+    });
+    return () => registerFormat(null);
+  }, [registerFormat]);
 
   useEffect(() => {
     setDraft(page?.title ?? "");
@@ -292,6 +312,7 @@ export function PageView({
             initialBody={readyContent.body}
             onOutlineChange={onOutlineChange}
             onActiveHeadingChange={onActiveHeadingChange}
+            onFormatStateChange={onFormatStateChange}
           />
         ) : (
           <p className="py-8 text-sm text-tertiary">{t("page.emptyBody")}</p>
