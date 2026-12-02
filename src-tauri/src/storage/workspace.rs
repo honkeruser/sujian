@@ -1,0 +1,467 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use chrono::{Local, SecondsFormat};
+
+use crate::fsx::{atomic, winpath};
+use crate::model::{
+    WorkspaceFile, WorkspaceInfo, WorkspaceSettings, WorkspaceSettingsPatch,
+    WORKSPACE_SCHEMA_VERSION,
+};
+
+use super::app_state::{self, AppStateInner};
+use super::error::StorageError;
+use super::Storage;
+
+const META_DIR: &str = ".sujian";
+const WORKSPACE_FILE: &str = "workspace.json";
+
+/// Serializes workspace attachment so React StrictMode's double effect and
+/// concurrent open commands cannot initialize the same index twice.
+static WORKSPACE_OPEN_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn now_iso() -> String {
+    Local::now().to_rfc3339_opts(SecondsFormat::Millis, false)
+}
+
+fn folder_name(root: &Path) -> String {
+    root.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "未命名工作区".to_string())
+}
+
+fn workspace_name(name: Option<String>, root: &Path) -> String {
+    let trimmed = name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let fallback = folder_name(root);
+    let chosen = trimmed.unwrap_or(fallback);
+    chosen.chars().take(120).collect()
+}
+
+fn optional_setting(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn ensure_layout(meta: &Path) -> Result<(), StorageError> {
+    for sub in ["assets", "history", "trash"] {
+        let dir = meta.join(sub);
+        std::fs::create_dir_all(&dir).map_err(|err| StorageError::io(Some(dir.as_path()), &err))?;
+    }
+    Ok(())
+}
+
+fn attach_workspace(
+    inner: &AppStateInner,
+    root: &Path,
+    info: &WorkspaceInfo,
+) -> Result<(), StorageError> {
+    let _open = WORKSPACE_OPEN_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Ok(current) = app_state::current(inner) {
+        if current.root() == root {
+            if let Err(err) = app_state::add_recent(inner, &info.path, &info.name) {
+                eprintln!("sujian: workspace reopened but recent list was not updated: {err}");
+            }
+            return Ok(());
+        }
+    }
+    let storage = Storage::open(root.to_path_buf())?;
+    app_state::set_current(inner, Arc::new(storage));
+    if let Err(err) = app_state::add_recent(inner, &info.path, &info.name) {
+        eprintln!("sujian: workspace opened but recent list was not updated: {err}");
+    }
+    Ok(())
+}
+
+/// Creates .sujian with workspace.json and the runtime folders.
+fn initialize(
+    inner: &AppStateInner,
+    root: &Path,
+    name: Option<String>,
+) -> Result<WorkspaceInfo, StorageError> {
+    let display = winpath::display_path(root);
+    let meta = root.join(META_DIR);
+
+    winpath::assert_writable(root)?;
+
+    if let Err(err) = std::fs::create_dir_all(&meta) {
+        return Err(StorageError::io(Some(meta.as_path()), &err));
+    }
+    winpath::hide_directory(&meta);
+
+    let timestamp = now_iso();
+    let workspace = WorkspaceFile {
+        schema_version: WORKSPACE_SCHEMA_VERSION,
+        id: ulid::Ulid::new().to_string(),
+        name: workspace_name(name, root),
+        created: timestamp.clone(),
+        updated: timestamp,
+        settings: Default::default(),
+        extra: BTreeMap::new(),
+    };
+
+    let prepared = ensure_layout(&meta).and_then(|()| {
+        let bytes = serde_json::to_vec_pretty(&workspace).map_err(|err| {
+            StorageError::internal(format!("failed to serialize workspace metadata: {err}"))
+        })?;
+        atomic::write_atomic(&meta.join(WORKSPACE_FILE), &bytes)
+    });
+
+    if let Err(err) = prepared {
+        let _ = std::fs::remove_dir_all(&meta);
+        return Err(err);
+    }
+
+    let info = WorkspaceInfo {
+        path: display,
+        name: workspace.name,
+        id: workspace.id,
+        created_at: workspace.created,
+        settings: workspace.settings,
+    };
+
+    attach_workspace(inner, root, &info)?;
+    Ok(info)
+}
+
+pub fn create(
+    inner: &AppStateInner,
+    raw_path: &str,
+    name: Option<String>,
+) -> Result<WorkspaceInfo, StorageError> {
+    let root = winpath::normalize_root(raw_path)?;
+    let meta = root.join(META_DIR);
+    if meta.exists() {
+        return Err(StorageError::already_exists(winpath::display_path(&root)));
+    }
+    initialize(inner, &root, name)
+}
+
+/// Opens a workspace folder, initializing .sujian on first use.
+pub fn open(inner: &AppStateInner, raw_path: &str) -> Result<WorkspaceInfo, StorageError> {
+    let root = winpath::normalize_root(raw_path)?;
+    let display = winpath::display_path(&root);
+    let meta = root.join(META_DIR);
+    let workspace_path = meta.join(WORKSPACE_FILE);
+
+    if !meta.exists() {
+        return initialize(inner, &root, None);
+    }
+
+    let text = match std::fs::read_to_string(&workspace_path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(StorageError::not_found(
+                display,
+                "workspace metadata (.sujian/workspace.json) does not exist",
+            ));
+        }
+        Err(err) => return Err(StorageError::io(Some(workspace_path.as_path()), &err)),
+    };
+
+    let mut workspace = serde_json::from_str::<WorkspaceFile>(&text).map_err(|err| {
+        StorageError::parse_error(display.clone(), format!("invalid workspace.json: {err}"))
+    })?;
+
+    if workspace.schema_version > WORKSPACE_SCHEMA_VERSION {
+        return Err(StorageError::version_too_new(
+            display,
+            workspace.schema_version,
+        ));
+    }
+
+    if workspace.name.trim().is_empty() {
+        workspace.name = folder_name(&root);
+    }
+
+    if let Err(err) = ensure_layout(&meta) {
+        eprintln!("sujian: failed to repair workspace folders: {err}");
+    }
+
+    winpath::hide_directory(&meta);
+
+    let info = WorkspaceInfo {
+        path: display,
+        name: workspace.name,
+        id: workspace.id,
+        created_at: workspace.created,
+        settings: workspace.settings.clone(),
+    };
+
+    attach_workspace(inner, &root, &info)?;
+    Ok(info)
+}
+
+/// Merges a partial settings patch into workspace.json.
+///
+/// Unknown workspace fields and unknown settings fields survive the round trip
+/// because both structs flatten their extras.
+pub fn update_settings(
+    storage: &Storage,
+    patch: &WorkspaceSettingsPatch,
+) -> Result<WorkspaceSettings, StorageError> {
+    let _write = storage.write_guard();
+    let meta = storage.root().join(META_DIR);
+    let path = meta.join(WORKSPACE_FILE);
+    let display = winpath::display_path(storage.root());
+    let text = std::fs::read_to_string(&path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            StorageError::not_found(
+                display.clone(),
+                "workspace metadata (.sujian/workspace.json) does not exist",
+            )
+        } else {
+            StorageError::io(Some(path.as_path()), &err)
+        }
+    })?;
+    let mut workspace = serde_json::from_str::<WorkspaceFile>(&text).map_err(|err| {
+        StorageError::parse_error(display.clone(), format!("invalid workspace.json: {err}"))
+    })?;
+
+    if workspace.schema_version > WORKSPACE_SCHEMA_VERSION {
+        return Err(StorageError::version_too_new(
+            display,
+            workspace.schema_version,
+        ));
+    }
+
+    if let Some(theme) = patch.theme.as_deref() {
+        if matches!(
+            theme,
+            "plain" | "ink" | "paper" | "system" | "light" | "dark"
+        ) {
+            workspace.settings.theme = theme.to_string();
+        }
+    }
+    if let Some(size) = patch.editor_font_size {
+        workspace.settings.editor_font_size = size.clamp(14, 20);
+    }
+    if let Some(color) = patch.accent_color.as_deref() {
+        let trimmed = color.trim();
+        let valid = trimmed.len() == 7
+            && trimmed.starts_with('#')
+            && trimmed[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+        if valid {
+            workspace.settings.accent_color = trimmed.to_ascii_lowercase();
+        }
+    }
+    if let Some(font) = patch.reading_font.as_deref() {
+        if matches!(font, "system" | "serif" | "song" | "mono") {
+            workspace.settings.reading_font = font.to_string();
+        }
+    }
+    if let Some(width) = patch.editor_line_width {
+        workspace.settings.editor_line_width = width.clamp(640, 900);
+    }
+    if let Some(height) = patch.editor_line_height {
+        if height.is_finite() {
+            workspace.settings.editor_line_height = height.clamp(1.4, 2.0);
+        }
+    }
+    if let Some(density) = patch.ui_density.as_deref() {
+        if matches!(density, "compact" | "comfortable") {
+            workspace.settings.ui_density = density.to_string();
+        }
+    }
+    if let Some(radius) = patch.corner_radius {
+        workspace.settings.corner_radius = radius.min(16);
+    }
+    if let Some(delay) = patch.auto_save_delay_ms {
+        workspace.settings.auto_save_delay_ms = delay.clamp(400, 5000);
+    }
+    if let Some(value) = patch.default_notebook_id.as_deref() {
+        workspace.settings.default_notebook_id = optional_setting(value);
+    }
+    if let Some(value) = patch.last_open_page.as_deref() {
+        workspace.settings.last_open_page = optional_setting(value);
+    }
+    if let Some(value) = patch.selected_path.as_deref() {
+        workspace.settings.selected_path = optional_setting(value);
+    }
+    if let Some(width) = patch.sidebar_width {
+        workspace.settings.sidebar_width = Some(width.clamp(200, 560));
+    }
+    if let Some(width) = patch.inspector_width {
+        workspace.settings.inspector_width = Some(width.clamp(220, 520));
+    }
+    if let Some(paths) = patch.expanded_paths.as_ref() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut cleaned = Vec::new();
+        for value in paths {
+            let trimmed = value.trim();
+            if trimmed.is_empty() || !seen.insert(trimmed.to_string()) {
+                continue;
+            }
+            cleaned.push(trimmed.to_string());
+            if cleaned.len() >= 2000 {
+                break;
+            }
+        }
+        workspace.settings.expanded_paths = cleaned;
+    }
+
+    workspace.updated = now_iso();
+    let bytes = serde_json::to_vec_pretty(&workspace).map_err(|err| {
+        StorageError::internal(format!("failed to serialize workspace metadata: {err}"))
+    })?;
+    atomic::write_atomic(&path, &bytes)?;
+    Ok(workspace.settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use tempfile::TempDir;
+
+    use super::{create, open, update_settings};
+    use crate::model::WorkspaceSettingsPatch;
+    use crate::storage::app_state::{self, AppState};
+    use crate::storage::error::ErrorCode;
+    use crate::storage::Storage;
+
+    fn workspace_folder(temp: &TempDir, name: &str) -> PathBuf {
+        let folder = temp.path().join(name);
+        std::fs::create_dir(&folder).expect("create workspace folder");
+        folder
+    }
+
+    #[test]
+    fn creates_workspace_with_metadata_and_reopens_it() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "我的笔记");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+
+        let created = create(
+            &inner,
+            folder.to_str().expect("utf8"),
+            Some("写作".to_string()),
+        )
+        .expect("create workspace");
+        assert_eq!(created.name, "写作");
+        assert!(folder.join(".sujian").join("workspace.json").is_file());
+        assert!(folder.join(".sujian").join("assets").is_dir());
+        assert!(folder.join(".sujian").join("history").is_dir());
+        assert!(folder.join(".sujian").join("trash").is_dir());
+        assert!(folder.join(".sujian").join("index.db").is_file());
+        assert!(app_state::current(&inner).is_ok());
+
+        let reopened = open(&inner, folder.to_str().expect("utf8")).expect("open workspace");
+        assert_eq!(reopened.id, created.id);
+        assert_eq!(reopened.path, created.path);
+
+        let state = app_state::view(&inner).expect("view state");
+        assert_eq!(state.recent_workspaces.len(), 1);
+        assert_eq!(state.last_workspace.as_deref(), Some(created.path.as_str()));
+
+        let duplicate =
+            create(&inner, folder.to_str().expect("utf8"), None).expect_err("duplicate");
+        assert_eq!(duplicate.code, ErrorCode::AlreadyExists);
+    }
+
+    #[test]
+    fn opening_a_plain_folder_initializes_it() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "空目录");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+
+        let info = open(&inner, folder.to_str().expect("utf8")).expect("initialize on open");
+        assert_eq!(info.name, "空目录");
+        assert!(folder.join(".sujian").join("workspace.json").is_file());
+        assert!(folder.join(".sujian").join("index.db").is_file());
+        assert!(app_state::current(&inner).is_ok());
+    }
+
+    #[test]
+    fn create_uses_folder_name_when_name_is_blank() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "未命名测试");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+
+        let created = create(
+            &inner,
+            folder.to_str().expect("utf8"),
+            Some("   ".to_string()),
+        )
+        .expect("create workspace");
+        assert_eq!(created.name, "未命名测试");
+    }
+
+    #[test]
+    fn settings_patch_clamps_widths_and_persists_tree_state() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "状态测试");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+        create(
+            &inner,
+            folder.to_str().expect("utf8"),
+            Some("状态".to_string()),
+        )
+        .expect("create workspace");
+        let storage = Storage::open(folder.clone()).expect("open storage");
+
+        let patch = WorkspaceSettingsPatch {
+            theme: Some("ink".to_string()),
+            accent_color: Some("#8A5A4A".to_string()),
+            reading_font: Some("serif".to_string()),
+            editor_font_size: Some(18),
+            editor_line_width: Some(800),
+            editor_line_height: Some(1.8),
+            ui_density: Some("compact".to_string()),
+            corner_radius: Some(8),
+            expanded_paths: Some(vec![
+                "工作".to_string(),
+                "工作".to_string(),
+                "工作/项目".to_string(),
+                "  ".to_string(),
+            ]),
+            selected_path: Some("工作/项目".to_string()),
+            last_open_page: Some(String::new()),
+            sidebar_width: Some(9_999),
+            inspector_width: Some(1),
+            ..Default::default()
+        };
+        let settings = update_settings(&storage, &patch).expect("update settings");
+        assert_eq!(settings.sidebar_width, Some(560));
+        assert_eq!(settings.inspector_width, Some(220));
+        assert_eq!(settings.selected_path.as_deref(), Some("工作/项目"));
+        assert_eq!(settings.last_open_page, None);
+        assert_eq!(settings.expanded_paths, vec!["工作", "工作/项目"]);
+        assert_eq!(settings.theme, "ink");
+        assert_eq!(settings.accent_color, "#8a5a4a");
+        assert_eq!(settings.reading_font, "serif");
+        assert_eq!(settings.editor_font_size, 18);
+        assert_eq!(settings.editor_line_width, 800);
+        assert!((settings.editor_line_height - 1.8).abs() < f32::EPSILON);
+        assert_eq!(settings.ui_density, "compact");
+        assert_eq!(settings.corner_radius, 8);
+
+        let reopened = open(&inner, folder.to_str().expect("utf8")).expect("reopen");
+        assert_eq!(reopened.settings.sidebar_width, Some(560));
+        assert_eq!(reopened.settings.expanded_paths, vec!["工作", "工作/项目"]);
+        assert_eq!(reopened.settings.theme, "ink");
+        assert_eq!(reopened.settings.accent_color, "#8a5a4a");
+        assert_eq!(reopened.settings.reading_font, "serif");
+        assert_eq!(reopened.settings.editor_font_size, 18);
+        assert_eq!(reopened.settings.editor_line_width, 800);
+        assert_eq!(reopened.settings.ui_density, "compact");
+        assert_eq!(reopened.settings.corner_radius, 8);
+    }
+}

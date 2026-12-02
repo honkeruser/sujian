@@ -1,0 +1,394 @@
+/*
+ * 素笺 · 设计令牌
+ *
+ * 所有界面颜色、圆角、阴影、字体、行高与间距都从这里读取。
+ * 组件里不允许出现十六进制、rgb 或 Tailwind 调色板色值。
+ *
+ * 主题结构：
+ *   data-style = plain | ink | paper | system
+ *   data-theme = light | dark（由 appearance.ts 解析后写入）
+ *   data-density = compact | comfortable
+ */
+
+:root {
+  --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace;
+  --font-reading: var(--font-ui);
+
+  --ui-font-size: 14px;
+  --editor-font-size: 16px;
+  --editor-line-height: 1.75;
+  --line-width: 760px;
+  --content-width: calc(var(--line-width) + 48px);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --row-h: 32px;
+  --control-h: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  --draw-canvas-bg: #ffffff;
+  --draw-stroke: #1f1f1f;
+  --draw-arrow: #66625b;
+  --draw-fill-blue: #e7f5ff;
+  --draw-fill-yellow: #fff9db;
+  --draw-fill-green: #e6fcf5;
+  --draw-fill-orange: #ffe8cc;
+  --draw-fill-purple: #f3e8ff;
+}
+
+/* 素白 */
+:root,
+:root[data-style="plain"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #fafaf8;
+  --surface-3: #f3f2ee;
+  --border: #e6e4de;
+  --border-strong: #d6d2c8;
+  --text-1: #1f1f1f;
+  --text-2: #5f5d57;
+  --text-3: #8c8981;
+  --accent: #8a5a4a;
+  --accent-strong: #74483a;
+  --on-accent: #ffffff;
+  --success: #3f7d5a;
+  --warning: #a5742b;
+  --danger: #b04a46;
+  --on-danger: #ffffff;
+  --hover: rgba(31, 31, 31, 0.045);
+  --selected: color-mix(in srgb, var(--accent) 12%, transparent);
+  --overlay: rgba(19, 18, 16, 0.32);
+  --shadow-color: #1f1f1f;
+  --selection-bg: color-mix(in srgb, var(--accent) 18%, transparent);
+  --selection-fg: var(--text-1);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-color) 7%, transparent);
+  --shadow-md:
+    0 2px 4px color-mix(in srgb, var(--shadow-color) 5%, transparent),
+    0 10px 24px -22px color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  --shadow-menu:
+    0 4px 10px color-mix(in srgb, var(--shadow-color) 6%, transparent),
+    0 18px 40px -24px color-mix(in srgb, var(--shadow-color) 40%, transparent);
+  --shadow-dialog:
+    0 8px 20px color-mix(in srgb, var(--shadow-color) 8%, transparent),
+    0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  --shadow-card:
+    0 1px 2px color-mix(in srgb, var(--shadow-color) 6%, transparent),
+    0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+
+  --hl-yellow-bg: #f6e6a6;
+  --hl-yellow-fg: #3f3418;
+  --hl-red-bg: #f6c9c2;
+  --hl-red-fg: #5a211b;
+  --hl-green-bg: #cde5c4;
+  --hl-green-fg: #23401f;
+  --hl-blue-bg: #c9ddf3;
+  --hl-blue-fg: #1e3650;
+  --hl-purple-bg: #e2d2f0;
+  --hl-purple-fg: #3f2854;
+  --hl-pink-bg: #f3d2de;
+  --hl-pink-fg: #522435;
+  --hl-orange-bg: #f7d9b7;
+  --hl-orange-fg: #553416;
+  --hl-gray-bg: #e0ddd6;
+  --hl-gray-fg: #403c35;
+
+  --code-comment: #8a857c;
+  --code-keyword: #9a5a46;
+  --code-string: #55705a;
+  --code-number: #8a5a2b;
+  --code-title: #3d5f7a;
+  --code-variable: #6b4f7a;
+
+  --mindmap-color-1: #24211c;
+  --mindmap-color-2: #a6402f;
+  --mindmap-color-3: #c98a2e;
+  --mindmap-color-4: #3f7d5a;
+  --mindmap-color-5: #3b6ea5;
+  --mindmap-color-6: #7a5bb0;
+  --mindmap-color-7: #b04a7a;
+  --mindmap-color-8: #6b655a;
+}
+
+/* 墨夜 */
+:root[data-style="ink"] {
+  color-scheme: dark;
+  --bg: #1a1a1a;
+  --surface: #232323;
+  --surface-2: #2a2a2a;
+  --surface-3: #303030;
+  --border: #3a3a3a;
+  --border-strong: #4a4a4a;
+  --text-1: #e8e8e8;
+  --text-2: #b9b6b0;
+  --text-3: #8e8a83;
+  --accent: #c08a72;
+  --accent-strong: #d5a08a;
+  --on-accent: #1a1a1a;
+  --success: #7fb08f;
+  --warning: #d0a767;
+  --danger: #e58a82;
+  --on-danger: #1a1a1a;
+  --hover: rgba(232, 232, 232, 0.06);
+  --selected: color-mix(in srgb, var(--accent) 18%, transparent);
+  --overlay: rgba(0, 0, 0, 0.58);
+  --shadow-color: #000000;
+  --selection-bg: color-mix(in srgb, var(--accent) 26%, transparent);
+  --selection-fg: var(--text-1);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+  --shadow-md:
+    0 2px 4px color-mix(in srgb, var(--shadow-color) 38%, transparent),
+    0 10px 24px -22px color-mix(in srgb, var(--shadow-color) 80%, transparent);
+  --shadow-menu:
+    0 4px 10px color-mix(in srgb, var(--shadow-color) 42%, transparent),
+    0 18px 40px -24px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+  --shadow-dialog:
+    0 8px 20px color-mix(in srgb, var(--shadow-color) 48%, transparent),
+    0 24px 80px -32px color-mix(in srgb, var(--shadow-color) 80%, transparent);
+  --shadow-card:
+    0 1px 2px color-mix(in srgb, var(--shadow-color) 45%, transparent),
+    0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+
+  --hl-yellow-bg: #4a4326;
+  --hl-yellow-fg: #f4e7b0;
+  --hl-red-bg: #4a2b27;
+  --hl-red-fg: #f3c6c0;
+  --hl-green-bg: #2d3f2c;
+  --hl-green-fg: #c6e3bd;
+  --hl-blue-bg: #283a4b;
+  --hl-blue-fg: #c3dcf2;
+  --hl-purple-bg: #3a2d47;
+  --hl-purple-fg: #decdf0;
+  --hl-pink-bg: #452b36;
+  --hl-pink-fg: #f0c6d5;
+  --hl-orange-bg: #47331f;
+  --hl-orange-fg: #f0d3b0;
+  --hl-gray-bg: #383633;
+  --hl-gray-fg: #dedad3;
+
+  --code-comment: #9c968c;
+  --code-keyword: #d69a83;
+  --code-string: #9dbf9f;
+  --code-number: #d3a36f;
+  --code-title: #9cbbd6;
+  --code-variable: #c0a6d0;
+
+  --mindmap-color-1: #e8e8e8;
+  --mindmap-color-2: #d69a83;
+  --mindmap-color-3: #d8b06a;
+  --mindmap-color-4: #8fbf9a;
+  --mindmap-color-5: #8fb3d8;
+  --mindmap-color-6: #b9a0d3;
+  --mindmap-color-7: #d68fa9;
+  --mindmap-color-8: #b0aaa0;
+
+  --draw-canvas-bg: #1a1a1a;
+  --draw-stroke: #e8e8e8;
+  --draw-arrow: #a9a49c;
+  --draw-fill-blue: #26394a;
+  --draw-fill-yellow: #443d25;
+  --draw-fill-green: #263a30;
+  --draw-fill-orange: #45301f;
+  --draw-fill-purple: #382b45;
+}
+
+/* 纸黄 */
+:root[data-style="paper"] {
+  color-scheme: light;
+  --bg: #f7f1e3;
+  --surface: #fffdf6;
+  --surface-2: #fbf5e8;
+  --surface-3: #f1e8d6;
+  --border: #e3d7c0;
+  --border-strong: #d4c4a8;
+  --text-1: #2b2b2b;
+  --text-2: #5f574a;
+  --text-3: #8c8272;
+  --accent: #8a5a3c;
+  --accent-strong: #73482e;
+  --on-accent: #fffdf6;
+  --success: #55734a;
+  --warning: #9c6f27;
+  --danger: #a94b42;
+  --on-danger: #fffdf6;
+  --hover: rgba(43, 43, 43, 0.05);
+  --selected: color-mix(in srgb, var(--accent) 13%, transparent);
+  --overlay: rgba(43, 35, 23, 0.34);
+  --shadow-color: #3b3121;
+  --selection-bg: color-mix(in srgb, var(--accent) 19%, transparent);
+  --selection-fg: var(--text-1);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+  --shadow-md:
+    0 2px 4px color-mix(in srgb, var(--shadow-color) 6%, transparent),
+    0 10px 24px -22px color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  --shadow-menu:
+    0 4px 10px color-mix(in srgb, var(--shadow-color) 7%, transparent),
+    0 18px 40px -24px color-mix(in srgb, var(--shadow-color) 40%, transparent);
+  --shadow-dialog:
+    0 8px 20px color-mix(in srgb, var(--shadow-color) 9%, transparent),
+    0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  --shadow-card:
+    0 1px 2px color-mix(in srgb, var(--shadow-color) 7%, transparent),
+    0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+
+  --hl-yellow-bg: #f1df9d;
+  --hl-yellow-fg: #3f3418;
+  --hl-red-bg: #efc4ba;
+  --hl-red-fg: #542019;
+  --hl-green-bg: #c9ddbe;
+  --hl-green-fg: #233d1e;
+  --hl-blue-bg: #c6d8ea;
+  --hl-blue-fg: #1e3349;
+  --hl-purple-bg: #ddcce9;
+  --hl-purple-fg: #3d2850;
+  --hl-pink-bg: #efcdd8;
+  --hl-pink-fg: #4f2332;
+  --hl-orange-bg: #f0d0ac;
+  --hl-orange-fg: #523214;
+  --hl-gray-bg: #ddd7ca;
+  --hl-gray-fg: #3f3a31;
+
+  --code-comment: #8a8172;
+  --code-keyword: #96573c;
+  --code-string: #55704f;
+  --code-number: #8a5a2b;
+  --code-title: #3d5f7a;
+  --code-variable: #6b4f7a;
+
+  --mindmap-color-1: #2b2b2b;
+  --mindmap-color-2: #a6402f;
+  --mindmap-color-3: #b9812a;
+  --mindmap-color-4: #477a56;
+  --mindmap-color-5: #3b6ea5;
+  --mindmap-color-6: #7a5bb0;
+  --mindmap-color-7: #b04a7a;
+  --mindmap-color-8: #6b655a;
+
+  --draw-canvas-bg: #f7f1e3;
+  --draw-stroke: #2b2b2b;
+  --draw-arrow: #6b6254;
+  --draw-fill-blue: #e3edf5;
+  --draw-fill-yellow: #f7edc8;
+  --draw-fill-green: #e2efdf;
+  --draw-fill-orange: #f6e2cb;
+  --draw-fill-purple: #efe3f2;
+}
+
+/* 跟随系统：浅色用素白，深色用墨夜 */
+:root[data-style="system"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-style="system"] {
+    color-scheme: dark;
+    --bg: #1a1a1a;
+    --surface: #232323;
+    --surface-2: #2a2a2a;
+    --surface-3: #303030;
+    --border: #3a3a3a;
+    --border-strong: #4a4a4a;
+    --text-1: #e8e8e8;
+    --text-2: #b9b6b0;
+    --text-3: #8e8a83;
+    --accent: #c08a72;
+    --accent-strong: #d5a08a;
+    --on-accent: #1a1a1a;
+    --success: #7fb08f;
+    --warning: #d0a767;
+    --danger: #e58a82;
+    --on-danger: #1a1a1a;
+    --hover: rgba(232, 232, 232, 0.06);
+    --selected: color-mix(in srgb, var(--accent) 18%, transparent);
+    --overlay: rgba(0, 0, 0, 0.58);
+    --shadow-color: #000000;
+    --selection-bg: color-mix(in srgb, var(--accent) 26%, transparent);
+    --selection-fg: var(--text-1);
+    --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+    --shadow-md:
+      0 2px 4px color-mix(in srgb, var(--shadow-color) 38%, transparent),
+      0 10px 24px -22px color-mix(in srgb, var(--shadow-color) 80%, transparent);
+    --shadow-menu:
+      0 4px 10px color-mix(in srgb, var(--shadow-color) 42%, transparent),
+      0 18px 40px -24px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+    --shadow-dialog:
+      0 8px 20px color-mix(in srgb, var(--shadow-color) 48%, transparent),
+      0 24px 80px -32px color-mix(in srgb, var(--shadow-color) 80%, transparent);
+    --shadow-card:
+      0 1px 2px color-mix(in srgb, var(--shadow-color) 45%, transparent),
+      0 24px 70px -40px color-mix(in srgb, var(--shadow-color) 70%, transparent);
+
+    --hl-yellow-bg: #4a4326;
+    --hl-yellow-fg: #f4e7b0;
+    --hl-red-bg: #4a2b27;
+    --hl-red-fg: #f3c6c0;
+    --hl-green-bg: #2d3f2c;
+    --hl-green-fg: #c6e3bd;
+    --hl-blue-bg: #283a4b;
+    --hl-blue-fg: #c3dcf2;
+    --hl-purple-bg: #3a2d47;
+    --hl-purple-fg: #decdf0;
+    --hl-pink-bg: #452b36;
+    --hl-pink-fg: #f0c6d5;
+    --hl-orange-bg: #47331f;
+    --hl-orange-fg: #f0d3b0;
+    --hl-gray-bg: #383633;
+    --hl-gray-fg: #dedad3;
+
+    --code-comment: #9c968c;
+    --code-keyword: #d69a83;
+    --code-string: #9dbf9f;
+    --code-number: #d3a36f;
+    --code-title: #9cbbd6;
+    --code-variable: #c0a6d0;
+
+    --mindmap-color-1: #e8e8e8;
+    --mindmap-color-2: #d69a83;
+    --mindmap-color-3: #d8b06a;
+    --mindmap-color-4: #8fbf9a;
+    --mindmap-color-5: #8fb3d8;
+    --mindmap-color-6: #b9a0d3;
+    --mindmap-color-7: #d68fa9;
+    --mindmap-color-8: #b0aaa0;
+
+    --draw-canvas-bg: #1a1a1a;
+    --draw-stroke: #e8e8e8;
+    --draw-arrow: #a9a49c;
+    --draw-fill-blue: #26394a;
+    --draw-fill-yellow: #443d25;
+    --draw-fill-green: #263a30;
+    --draw-fill-orange: #45301f;
+    --draw-fill-purple: #382b45;
+  }
+}
+
+/* 界面密度 */
+:root[data-density="compact"] {
+  --ui-font-size: 13px;
+  --row-h: 28px;
+  --control-h: 28px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 20px;
+}
+
+:root[data-density="comfortable"] {
+  --ui-font-size: 14px;
+  --row-h: 32px;
+  --control-h: 32px;
+}
+
