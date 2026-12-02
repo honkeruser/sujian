@@ -66,12 +66,20 @@ import { SourceMode } from "./SourceMode";
 import { StatusBar, type EditorMode } from "./StatusBar";
 import { countText, type TextCounts } from "./counts";
 import { useAutosave } from "./use-autosave";
+import {
+  EMPTY_FORMAT_STATE,
+  applyEditorFormatCommand,
+  readEditorFormatState,
+  type EditorFormatCommand,
+  type EditorFormatState,
+} from "./format-commands";
 
 interface EditorPaneProps {
   meta: PageMeta;
   initialBody: string;
   onOutlineChange?: (headings: OutlineHeading[]) => void;
   onActiveHeadingChange?: (pos: number | null) => void;
+  onFormatStateChange?: (state: EditorFormatState) => void;
 }
 
 export interface EditorPaneHandle {
@@ -79,6 +87,7 @@ export interface EditorPaneHandle {
   focus: () => void;
   insertMindmap: () => Promise<void>;
   insertDraw: () => Promise<void>;
+  applyFormat: (command: EditorFormatCommand) => void;
   revealMatch: (term: string) => boolean;
   scrollToHeading: (pos: number) => void;
 }
@@ -116,7 +125,13 @@ function dropImages(data: DataTransfer | null): File[] {
 
 export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
   function EditorPane(
-    { meta, initialBody, onOutlineChange, onActiveHeadingChange },
+    {
+      meta,
+      initialBody,
+      onOutlineChange,
+      onActiveHeadingChange,
+      onFormatStateChange,
+    },
     ref,
   ) {
     const mindmapRequestRef = useRef<MindmapOpenRequest | null>(null);
@@ -173,6 +188,35 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
     const outlineTimerRef = useRef<number | null>(null);
     const highlightTimerRef = useRef<number | null>(null);
     const closingRef = useRef(false);
+    const formatStateCallbackRef = useRef(onFormatStateChange);
+    formatStateCallbackRef.current = onFormatStateChange;
+    const formatSignatureRef = useRef("");
+
+    const emitFormatState = useCallback(() => {
+      const current = editorRef.current;
+      const enabled =
+        Boolean(current) && !sourceModeRef.current && !previewRef.current;
+      const next = readEditorFormatState(current, enabled);
+      const signature = [
+        next.enabled,
+        next.heading ?? "",
+        next.bold,
+        next.italic,
+        next.strike,
+        next.highlight,
+        next.code,
+        next.bulletList,
+        next.orderedList,
+        next.taskList,
+        next.blockquote,
+        next.codeBlock,
+      ].join("|");
+      if (signature === formatSignatureRef.current) {
+        return;
+      }
+      formatSignatureRef.current = signature;
+      formatStateCallbackRef.current?.(next);
+    }, []);
 
     const [sourceMode, setSourceMode] = useState(false);
     const [preview, setPreview] = useState(false);
@@ -552,6 +596,12 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       };
     }, []);
 
+    useEffect(() => {
+      return () => {
+        formatStateCallbackRef.current?.(EMPTY_FORMAT_STATE);
+      };
+    }, []);
+
     const insertImages = useCallback(
       async (files: File[], position: number | null): Promise<void> => {
         const current = editorRef.current;
@@ -647,8 +697,13 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       onCreate: ({ editor: created }) => {
         editorRef.current = created;
         readyRef.current = true;
+        formatSignatureRef.current = "";
+        emitFormatState();
         scheduleCounts();
         scheduleOutline();
+      },
+      onSelectionUpdate: () => {
+        emitFormatState();
       },
       onUpdate: ({ editor: updated }) => {
         editorRef.current = updated;
@@ -661,9 +716,11 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         markDirty();
         scheduleCounts();
         scheduleOutline();
+        emitFormatState();
       },
     }, [
       codec,
+      emitFormatState,
       extensions,
       initialDoc,
       markDirty,
@@ -740,7 +797,8 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         return;
       }
       editor.setEditable(!sourceMode && !preview);
-    }, [editor, preview, sourceMode]);
+      emitFormatState();
+    }, [editor, emitFormatState, preview, sourceMode]);
 
     const leaveSource = useCallback((): boolean => {
       const current = editorRef.current;
@@ -802,6 +860,23 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         void flush();
       }
     }, [flush, leaveSource]);
+
+    const applyFormat = useCallback(
+      (command: EditorFormatCommand) => {
+        const current = editorRef.current;
+        if (
+          !current ||
+          !current.isEditable ||
+          sourceModeRef.current ||
+          previewRef.current
+        ) {
+          return;
+        }
+        applyEditorFormatCommand(current, command);
+        emitFormatState();
+      },
+      [emitFormatState],
+    );
 
     const onPickImage = useCallback(() => {
       fileInputRef.current?.click();
@@ -1051,10 +1126,18 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         },
         insertMindmap,
         insertDraw,
+        applyFormat,
         revealMatch,
         scrollToHeading,
       }),
-      [flushAll, insertDraw, insertMindmap, revealMatch, scrollToHeading],
+      [
+        applyFormat,
+        flushAll,
+        insertDraw,
+        insertMindmap,
+        revealMatch,
+        scrollToHeading,
+      ],
     );
 
     const mode: EditorMode = sourceMode

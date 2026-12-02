@@ -28,6 +28,11 @@ import { Inspector, type InspectorTab } from "./features/shell/Inspector";
 import { PageView } from "./features/shell/PageView";
 import { Sidebar } from "./features/shell/Sidebar";
 import { TopBar } from "./features/shell/TopBar";
+import {
+  EMPTY_FORMAT_STATE,
+  type EditorFormatCommand,
+  type EditorFormatState,
+} from "./features/editor/format-commands";
 import { TrashDialog } from "./features/trash/TrashDialog";
 import { WelcomeScreen } from "./features/workspace/WelcomeScreen";
 import { findCursor } from "./features/tree/tree-model";
@@ -201,6 +206,12 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const [revealRequest, setRevealRequest] = useState<RevealRequest | null>(null);
   const [outlineHeadings, setOutlineHeadings] = useState<OutlineHeading[]>([]);
   const [activeOutlinePos, setActiveOutlinePos] = useState<number | null>(null);
+  const [formatState, setFormatState] = useState<EditorFormatState>(
+    EMPTY_FORMAT_STATE,
+  );
+  const formatApplyRef = useRef<
+    ((command: EditorFormatCommand) => void) | null
+  >(null);
 
   useWindowSizeMemory();
   useIndexSync();
@@ -351,6 +362,21 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     [],
   );
 
+  const registerPageFormat = useCallback(
+    (apply: ((command: EditorFormatCommand) => void) | null) => {
+      formatApplyRef.current = apply;
+    },
+    [],
+  );
+
+  const handleFormatStateChange = useCallback((state: EditorFormatState) => {
+    setFormatState(state);
+  }, []);
+
+  const handleFormatCommand = useCallback((command: EditorFormatCommand) => {
+    formatApplyRef.current?.(command);
+  }, []);
+
   const registerOutlineJump = useCallback(
     (jump: ((pos: number) => void) | null) => {
       outlineJumpRef.current = jump;
@@ -438,6 +464,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         inspectorOpen={showInspector}
         onToggleInspector={handleToggleInspector}
         onOpenSettings={openSettings}
+        formatState={formatState}
+        onFormatCommand={handleFormatCommand}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -477,10 +505,12 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
             registerFlush={registerPageFlush}
             registerInsertMindmap={registerPageInsertMindmap}
             registerInsertDraw={registerPageInsertDraw}
+            registerFormat={registerPageFormat}
             registerOutlineJump={registerOutlineJump}
             revealRequest={revealRequest}
             onOutlineChange={handleOutlineChange}
             onActiveHeadingChange={handleActiveHeadingChange}
+            onFormatStateChange={handleFormatStateChange}
             onRename={renamePageTitle}
           />
         </main>
