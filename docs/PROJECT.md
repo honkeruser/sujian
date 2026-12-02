@@ -70,14 +70,14 @@
 | F07 | 块级元素 | H1–H6、有序/无序/任务列表、引用、代码块、表格、分割线、图片 | 表格仅 GFM 管道表格；代码块可切换语言 |
 | F08 | 脑图块 | sujian:mindmap fence + mind-elixir 编辑，内容存 assets | 懒加载；文件缺失时占位不丢 fence |
 | F09 | 画板块 | sujian:draw fence + Excalidraw 编辑，内容存 assets | 懒加载；保存后重开一致 |
-| F10 | 全文搜索 | 标题、正文、标签；中文 1 字起可搜 | 500 页工作区 300ms 内出结果 |
-| F11 | 大纲 | 右侧大纲列出 H1–H6，点击跳转，滚动高亮 | 与编辑器标题实时同步 |
-| F12 | 主题切换 | 浅色 / 深色 / 跟随系统，按工作区记忆 | 切换无白闪；重启保留 |
+| F10 | 全文搜索 | 标题、正文、标签；中文 1 字起可搜 | 500 页工作区 200ms 内出结果 |
+| F11 | 大纲 | 右侧大纲列出 H1–H4，点击跳转，滚动高亮 | 与编辑器标题实时同步，可折叠 |
+| F12 | 主题切换 | 素白 / 墨夜 / 纸黄 / 跟随系统，按工作区记忆 | 切换无白闪；重启保留 |
 | F13 | 自动保存 | 停止输入 800ms 或最多 5s 落盘；Ctrl+S 立即保存 | 杀进程不丢已保存内容 |
-| F14 | 历史版本 | 每次有效保存前的旧版本留档；可查看、恢复 | 恢复前先备份当前版本 |
+| F14 | 历史版本 | 内容变化且距上次快照 ≥ 5 分钟时自动留档，也可手动创建；可查看、对比、恢复 | 恢复前先备份当前版本；每页最多 50 份、保留 30 天 |
 | F15 | 回收站 | 删除进 .sujian/trash；可恢复、彻底删除、清空 | 恢复到原路径；冲突自动加 (2) |
 | F16 | 导出 | 当前页或整个笔记本导出为 Markdown 包（.md + assets/） | 导出物脱离素笺仍可读，图片可显示 |
-| F17 | 命令面板 | Ctrl+K，模糊搜索并执行命令 | 全键盘操作，Esc 关闭 |
+| F17 | 快速切换 | Ctrl+K，最近访问 + 最近修改，按标题/路径/拼音首字母匹配 | 全键盘操作，Esc 关闭 |
 | F18 | 快捷键 | F2、Ctrl+N、Ctrl+S、Ctrl+K 等 | 见 6.1，应用内一致 |
 | F19 | 标签 | frontmatter 中 tags 编辑；搜索按标签过滤 | 去重、去空白、上限 32 个 |
 | F20 | 图片 | 粘贴或拖入图片，落入 assets，正文引用 | 单张 ≤ 20MB；仅 png/jpg/jpeg/gif/webp |
@@ -108,7 +108,7 @@
 
 - 页只能存在于分区内。在笔记本上执行「新建页」时，自动创建名为「未分区」的分区再建页。
 - 排序只由 notebook.json / section.json 的 order 与页面文件名的自然序决定；不做手工拖拽。
-- 搜索输入小于 3 个字符时走文件扫描降级路径（见 5.10.5），结果可能略慢，但必须可用。
+- 搜索输入 1 个字符起即可走 FTS；中文按单字建立索引，不扫描工作区文件（见 5.10.5）。
 - 导出只导出 Markdown 包，不导出 PDF；脑图与画板以原始 assets 文件随包导出，fence 保持不变。
 - 关闭窗口时若仍有未保存内容，先尝试保存；保存失败才阻断关闭并提示。
 
@@ -145,15 +145,17 @@
 | lowlight | 3.3.x | 代码语法高亮，只注册白名单语言 |
 | markdown-it | 14.1.x | Markdown → token，供解析器使用 |
 | prosemirror-markdown | 1.13.x | 自定义 schema 的 Markdown 解析/序列化 |
+| diff | 7.0.0 | 历史版本行级差异计算，不自行实现 diff 算法 |
 | @codemirror/state、view、commands、language | 6.x | 代码块编辑与 Tab 缩进 |
 | @excalidraw/excalidraw | 0.17.6 | 画板块，仅动态加载 |
-| mind-elixir | 4.9.x | 脑图块，仅动态加载 |
+| mind-elixir | 4.5.2 | 脑图块，仅动态加载（实际锁定版本见 ADR 0002） |
 | zustand | 5.0.x | 前端状态 |
 | @radix-ui/react-dialog、dropdown-menu、context-menu、tooltip、popover、scroll-area | 最新 minor | 无样式可访问组件 |
 | clsx、tailwind-merge | 2.1.x、2.5.x | className 合并 |
 | lucide-react | 0.468.x | 图标 |
+| tiny-pinyin | 1.3.2 | 快速切换的拼音首字母匹配；运行时用 Pinyin.isSupported() 守卫 |
 
-开发依赖：typescript 5.6.x、vite 5.4.x、@vitejs/plugin-react 4.3.x、@tauri-apps/cli 2.1.x、tailwindcss 3.4.x、postcss 8.4.x、autoprefixer 10.4.x、@types/react 18.3.x、@types/react-dom 18.3.x、eslint 9.x、typescript-eslint 8.x、prettier 3.4.x、vitest 2.1.x。
+开发依赖：typescript 5.6.x、vite 5.4.x、@vitejs/plugin-react 4.3.x、@tauri-apps/cli 2.1.x、tailwindcss 3.4.x、postcss 8.4.x、autoprefixer 10.4.x、@types/react 18.3.x、@types/react-dom 18.3.x、@types/diff 7.0.x、eslint 9.x、typescript-eslint 8.x、prettier 3.4.x、vitest 2.1.x。
 不使用 Tailwind 4（配置模型不同）、React 19、Excalidraw 0.18+（需要更高 React 版本）。
 
 ### 3.3 Rust 依赖（已批准）
@@ -186,8 +188,8 @@
 
 ### 3.5 已知集成风险（在对应里程碑验证并固化）
 
-- Excalidraw 在 Vite 下通常需要 define IS_PREACT 为 false，并确认字体/资源路径；M8 首次接入时以实际构建结果为准，写入 docs/adr/。
-- FTS5 trigram 分词器要求查询至少 3 个字符，1–2 字查询必须有降级方案，不能返回空。
+- Excalidraw 固定使用 0.17.6（React 18 兼容的预构建 UMD 包）。Vite 需 define `process.env.IS_PREACT` 与 `process.env.NODE_ENV`；运行时在动态 import 前设置 `window.EXCALIDRAW_ASSET_PATH = "./excalidraw-assets/"`，字体、locale 与 vendor chunk 从 `public/excalidraw-assets/` 加载。接入细节与分包验收见 docs/adr/0003-draw-block.md。
+- FTS5 unicode61 不切分连续汉字。索引与查询都通过 segment_cjk 在汉字间插入空格，使 1 字起可命中；摘要需 compact_snippet 去空格后展示。细节见 ADR 0004。
 - Windows 长路径与保留字必须走 5.16 的统一实现，不允许各模块各写一份。
 - TipTap 与中文输入法的 composition 期间不能触发保存或重建文档，否则会断字。
 - 单实例插件只在打包后生效，开发模式用锁文件避免双开写坏索引。
@@ -284,25 +286,32 @@ sujian/
 | page_move | relPath, targetSectionRelPath | PageMeta | 同名冲突自动加 (2) |
 | page_read | relPath | PageMeta, body | body 不含 frontmatter |
 | page_save | relPath, body, baseMtimeMs, force | PageMeta, versionCreated | 冲突时返回 CONFLICT_EXTERNAL_CHANGE；force 仅覆盖时传 true |
-| index_rebuild | 无 | pageCount | 全量重建，期间阻塞写 |
-| search | query, tag, limit, offset | hits, total, mode | mode = fts / scan |
-| history_list | pageId | HistoryEntry[] | 按时间倒序 |
-| history_read | pageId, versionId | body | 只读预览 |
-| history_restore | pageId, versionId | PageMeta | 恢复前自动快照当前版本 |
+| page_tags_update | relPath, tags | PageMeta | 去重、去空白、每项 32 字、最多 32 个 |
+| index_rebuild | 无 | pageCount | 全量重建，期间阻塞写；进度通过 index-status 事件推送 |
+| index_status | 无 | IndexStatusView | state = ready / rebuilding / unavailable，含 done、total、pageCount |
+| index_tags | 无 | string[] | 返回索引内的去重标签；索引未就绪时返回空数组 |
+| search | query, limit, offset, filters | hits, total, mode | filters 为对象：notebook、section、tag、titleOnly；mode = fts / title |
+| history_list | pageId | HistoryEntry[] | 按时间倒序，含字数、字符数与文件大小 |
+| history_read | pageId, versionId | HistoryPreview | 只读预览，返回 title 与 body |
+| history_snapshot_create | relPath | HistoryEntry \| null | 手动快照；内容未变返回 null |
+| history_restore | relPath, versionId | PageMeta | 恢复前自动快照当前版本 |
 | trash_list | 无 | TrashEntry[] | 读 meta.json |
 | trash_restore | entryId | relPath | 目标冲突时加 (2) |
 | trash_purge | entryId | 无 | 不可逆 |
 | trash_empty | 无 | 无 | 不可逆 |
 | image_save | pageId, bytes, ext | relPath | 校验类型与大小 |
 | image_read | relPath | 二进制 | 用 tauri::ipc::Response 返回 |
-| mindmap_save | pageId, file, data, title | file | file 为空则新建 |
-| mindmap_load | file | data, title | file 相对 .sujian/ |
-| draw_save | pageId, file, scene, title | file | 原生 Excalidraw JSON |
-| draw_load | file | scene, title | 同上 |
+| mindmap_save | pageId, file, data, title, thumbnailSvg | file, title, updated, mtimeMs, nodeCount | file 为空则新建；thumbnailSvg 非空时写同 stem 的 .svg 缓存 |
+| mindmap_load | file | file, title, data, updated, mtimeMs, nodeCount, thumbnailSvg | file 相对 .sujian/；缩略图缺失时为 null |
+| mindmap_duplicate | sourceFile, targetPageId | file | 深拷贝 JSON 与 SVG 缓存到目标页 assets；跨页粘贴使用 |
+| draw_save | pageId, file, scene, title, thumbnailSvg | file, title, updated, mtimeMs, elementCount | file 为空则新建；scene 为原生 Excalidraw JSON；thumbnailSvg 非空时写同 stem 的 .svg 缓存 |
+| draw_load | file | file, title, scene, updated, mtimeMs, elementCount, thumbnailSvg | file 相对 .sujian/；文件缺失返回 ASSET_NOT_FOUND；缩略图缺失时为 null |
 | export_page | relPath, destDir | files | Markdown 包 |
 | export_notebook | notebookRelPath, destDir | files | 目录树导出 |
 | reveal_in_explorer | relPath | 无 | opener 插件 |
 | open_external | url | 无 | 仅 http/https，先确认 |
+
+事件：index-status 的 payload 为 camelCase 的 IndexStatusView（state、done、total、pageCount、message），由 index_rebuild 与 workspace 打开后的后台重建发射。
 
 ### 4.5 文件访问边界
 
@@ -381,6 +390,12 @@ sujian/
   "settings": {
     "theme": "system",
     "editorFontSize": 16,
+    "accentColor": "",
+    "readingFont": "system",
+    "editorLineWidth": 760,
+    "editorLineHeight": 1.75,
+    "uiDensity": "comfortable",
+    "cornerRadius": 12,
     "autoSaveDelayMs": 800,
     "defaultNotebookId": null,
     "lastOpenPage": "工作/项目/需求评审.md",
@@ -391,7 +406,8 @@ sujian/
 
 - schemaVersion 当前为 1；大于 1 时拒绝打开并返回 WORKSPACE_VERSION_TOO_NEW，不得降级读写。
 - settings 只存界面偏好，不存业务数据；lastOpenPage 与 expandedPaths 用于启动恢复。
-- theme 取值 light / dark / system；autoSaveDelayMs 允许 400–5000。
+- theme 取值 plain / ink / paper / system，兼容旧值 light / dark；autoSaveDelayMs 允许 400–5000。
+- editorFontSize 14–20；editorLineWidth 640–900；editorLineHeight 1.4–2.0；cornerRadius 0–16；accentColor 为 #rrggbb 或空；readingFont 取 system / serif / song / mono；uiDensity 取 compact / comfortable。
 - 未知字段原样保留并写回，保证降级不丢配置。
 - 写入走 5.13 原子写。
 
@@ -541,8 +557,8 @@ tags:
 - JSON 必须单行、紧凑、UTF-8；固定键序 file、title；多余键忽略但不得丢弃（写回时按字母序追加在 title 后）。
 - file 相对 .sujian/ 解析，必须匹配 assets/<pageId>/(mindmap|draw)-<ulid>.(json|excalidraw)，解析后不得逃出 .sujian/assets。
 - title 用于占位、无障碍与导出，1–120 字符。
-- 文件不存在：块进入 missing 状态，显示「文件缺失」与「重新创建」「选择文件」，fence 原样保留；再次编辑并保存会以同一路径重建文件。
-- JSON 非法：块进入 invalid 状态，显示原始两行文本，提供「修复」；修复只改 JSON 行，不删除块。
+- 文件不存在：块进入 missing 状态，显示「文件已丢失」与「重新创建」，fence 原样保留；再次编辑并保存会以同一路径重建文件。
+- JSON 非法、file 缺失或路径不匹配：该 fence 不解释，降级为普通代码块并原样保留；用户可在源码模式修正 JSON，重新打开页面后恢复为脑图块。v0.1 不提供独立修复面板。
 - 未知的 sujian: 前缀（例如 sujian:chart）按普通代码块原样保存，不解释。
 - 序列化不得重排正文其他部分，不得改变 fence 之外的字节。
 
@@ -552,6 +568,7 @@ tags:
 .sujian/assets/<pageId>/
 ├─ images/<ulid>.<png|jpg|jpeg|gif|webp>
 ├─ mindmap-<ulid>.json
+├─ mindmap-<ulid>.svg
 └─ draw-<ulid>.excalidraw
 ```
 
@@ -563,8 +580,11 @@ tags:
   - 其余相对链接，相对当前页所在目录解析；
   - 绝对路径、盘符、.. 一律拒绝渲染，显示占位。
 - 这样页面移动、重命名都不会破坏图片链接，代价是外部编辑器可能无法解析 .sujian 路径，导出时重写（见 5.12 导出规则）。
-- 脑图文件结构：{"version":1,"kind":"mindmap","updated":"<ISO8601>","data":<mind-elixir getData() 的原样 JSON>}。
+- 脑图文件结构：{"version":1,"kind":"mindmap","updated":"<ISO8601>","title":"<标题>","data":<mind-elixir getData() 的原样 JSON>}。
+- 脑图缩略缓存与 JSON 同 stem、同目录，扩展名为 .svg；每次保存随 JSON 一起落盘，仅供卡片态展示，丢失不影响编辑。
 - 画板文件为 Excalidraw 原生场景：type、version、source 为 "sujian"、elements、appState（仅保留 viewBackgroundColor 与 gridSize）、files。
+- 画板缩略缓存与 `.excalidraw` 同 stem、同目录，扩展名为 `.svg`；卡片只读取缓存，不启动 Excalidraw 运行时。
+- 画板内嵌图片在保存时落到同页 `images/<ulid>.<ext>`；场景的 `files` 记录 `{id, mimeType, assetPath}`，打开时由 `image_read` 回填 dataURL。历史文件中的内嵌 dataURL 仍可读取。
 - 删除页时整个 assets/<pageId> 随页进入回收站；删除块时不自动删除文件（v0.1 不做孤儿清理，避免误删共享资源）。
 
 
@@ -581,7 +601,7 @@ PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 3000;
 ```
 
-表结构（schema_version = 1）：
+表结构（schema_version = 3）：
 
 ```sql
 CREATE TABLE meta (
@@ -591,21 +611,19 @@ CREATE TABLE meta (
 
 CREATE TABLE pages (
   id TEXT PRIMARY KEY,
-  rel_path TEXT NOT NULL UNIQUE,
-  parent_rel_path TEXT NOT NULL,
-  notebook_id TEXT NOT NULL,
-  section_id TEXT NOT NULL,
+  path TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
+  notebook_rel_path TEXT NOT NULL,
+  section_rel_path TEXT NOT NULL,
   created TEXT NOT NULL,
   updated TEXT NOT NULL,
-  tags_text TEXT NOT NULL DEFAULT '',
-  size_bytes INTEGER NOT NULL,
-  mtime_ms INTEGER NOT NULL,
-  needs_frontmatter INTEGER NOT NULL DEFAULT 0
+  excerpt TEXT NOT NULL DEFAULT '',
+  tags_text TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
-CREATE INDEX idx_pages_parent ON pages(parent_rel_path, title);
 CREATE INDEX idx_pages_updated ON pages(updated DESC);
+CREATE INDEX idx_pages_notebook ON pages(notebook_rel_path);
+CREATE INDEX idx_pages_section ON pages(section_rel_path);
 
 CREATE TABLE page_tags (
   page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
@@ -620,26 +638,29 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
   title,
   body,
   tags_text,
-  tokenize = 'trigram'
+  tokenize = 'unicode61',
+  prefix = '1 2 3 4'
 );
 ```
 
-- pages 表不保存正文、正文副本或预览文本；搜索结果摘要由 FTS5 snippet() 现场生成。
-- pages_fts.body 是索引数据，写入前由 Markdown 提取纯文本（去语法符号、保留文字），不反向作为正文读取。
-- meta 键：schema_version、workspace_id、built_at、last_full_rebuild。
-- 所有路径列为工作区相对 POSIX 路径。
+- pages 表不保存完整正文；excerpt 是上限 200 字的索引摘要，只用于结果展示，不反向作为页面正文读取。此字段与早期契约不同，见 ADR 0004。
+- pages_fts.body 是索引数据：写入前由 Markdown 提取纯文本（去语法符号、保留文字），再经 segment_cjk 在每个汉字之间插入空格；snippet() 的结果展示前由 compact_snippet 去掉这些空格。
+- pages 的 path 是工作区相对 POSIX 路径；notebook_rel_path/section_rel_path 由路径前两段派生，用于筛选。索引不参与页面存在性判定。
+- 索引不保存 size/mtime/needs_frontmatter；启动时版本与 FTS 表匹配即复用，外部修改需手动重建或后续补扫描（见 ADR 0004）。
+- meta 键：schema_version、built_at。
+- schema_version 不匹配、FTS 表缺失或数据库损坏时，删除或隔离旧库并后台重建。
 
 #### 5.10.1 全量重建
 
-触发：用户点「重建索引」、index.db 缺失或损坏、schema_version 不匹配、workspace_id 不匹配、启动时检测到 index_stale 标记。
+触发：用户点「重建索引」、index.db 缺失或损坏、schema_version 不匹配、FTS 表缺失，或打开工作区时索引状态不是 ready。
 
 1. 取得写锁，关闭数据库连接。
 2. 删除 index.db、index.db-wal、index.db-shm。
 3. 重建 schema，写入 meta。
 4. walkdir 遍历工作区，跳过 .sujian 与以 . 开头的目录，不跟随符号链接。
 5. 对每个 .md：解析 frontmatter；失败则记录 broken 并以文件名作为 title；提取纯文本与标签。
-6. 每 200 页一个事务，插入 pages、page_tags、pages_fts。
-7. 返回页数；目标 500 页 5 秒内完成。
+6. 每 100 页一个事务，插入 pages、page_tags、pages_fts；每批后通过 index-status 报告 done/total。
+7. 返回页数并置 ready；目标 500 页 5 秒内完成。打开工作区触发的重建在 Tauri spawn_blocking 中执行，不阻塞命令返回。
 
 重建过程不修改任何 .md 文件；裸页只在 needs_frontmatter 标记，由用户打开时确认修复。
 
@@ -647,11 +668,10 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 
 | 时机 | 行为 |
 | --- | --- |
-| 启动 | 校验 meta；后台比对 rel_path/mtime_ms/size，新增、修改、删除分别处理 |
+| 启动 | 校验 meta 与 FTS 表；缺失、旧版或损坏时建立空库并在后台重建；可用时直接复用，不做 mtime 全量比对 |
 | 保存页 | 同一命令内更新该页三张表；索引失败只标记 stale，不回滚保存 |
-| 重命名/移动 | 按 pageId 删除旧行后插入新行，FTS 同步 |
+| 重命名/移动 | 按 pageId 删除旧行后插入新行，FTS 同步；移动分区时按新路径重索引子树 |
 | 删除页 | 删除 pages 行（级联 page_tags）与 FTS 行 |
-| 窗口获焦 | 只对当前打开页 stat 比对，不扫全库 |
 | 手动重建 | 走 5.10.1 |
 
 索引连接失败或 SQLITE_CORRUPT：把文件改名为 index.db.bad-<时间戳>，立即重建，向用户提示一次「索引已重建」。任何情况下都不得让索引故障阻断笔记读写。
@@ -659,54 +679,64 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 #### 5.10.3 查询构造
 
 1. 输入 trim、NFC，按空白与中英文标点切成最多 8 个词项，每项 ≤ 64 字符。
-2. 每个词项内部的双引号翻倍转义，整体用双引号包成短语。
-3. FTS 查询：词项之间用 AND 连接，例如 "项目" AND "计划"。
-4. 全部词项长度 ≥ 3 时走 FTS；存在 1–2 字词项时走 5.10.5 的扫描降级。
-5. 标签过滤用 page_tags 子查询，不拼进 MATCH 字符串。
+2. 每个词项经 segment_cjk 在汉字之间插入空格；双引号翻倍转义后整体包成短语并加 *，例如「项目 计划」得到 "项 目"* AND "计 划"*。
+3. FTS 查询只匹配 pages_fts；标题命中由 p.title LIKE 逐个词项兜底（ESCAPE '\'），再与 FTS 结果合并。
+4. 1 字起都走 FTS，不存在 1–2 字的文件扫描分支。
+5. 笔记本、分区、标签过滤分别用 notebook_rel_path、section_rel_path、page_tags 子查询，不拼进 MATCH 字符串。
 
 ```sql
-SELECT p.id, p.rel_path, p.title, p.updated,
-       bm25(pages_fts, 0.0, 5.0, 1.0, 3.0) AS score,
-       snippet(pages_fts, 2, '«', '»', '…', 18) AS snippet
-FROM pages_fts
-JOIN pages p ON p.id = pages_fts.page_id
-WHERE pages_fts MATCH ?1
-  AND (?2 IS NULL OR EXISTS (
-        SELECT 1 FROM page_tags t WHERE t.page_id = p.id AND t.tag = ?2))
-ORDER BY score
-LIMIT ?3 OFFSET ?4;
+WITH fts_matches AS (
+  SELECT page_id AS id,
+         bm25(pages_fts, 0.0, 5.0, 1.0, 3.0) AS score,
+         snippet(pages_fts, 2, '«', '»', '…', 18) AS snippet
+  FROM pages_fts
+  WHERE pages_fts MATCH ?1
+)
+SELECT p.id, p.path, p.title, p.notebook_rel_path, p.section_rel_path,
+       p.updated,
+       CASE WHEN (p.title LIKE ?2 ESCAPE '\') THEN 0 ELSE 1 END AS title_rank,
+       COALESCE(f.snippet, p.excerpt) AS excerpt,
+       COALESCE(f.score, 0.0) AS score
+FROM pages p
+LEFT JOIN fts_matches f ON f.id = p.id
+WHERE (f.id IS NOT NULL OR (p.title LIKE ?2 ESCAPE '\'))
+  AND (?3 IS NULL OR p.notebook_rel_path = ?3)
+  AND (?4 IS NULL OR p.section_rel_path = ?4)
+  AND (?5 IS NULL OR EXISTS (
+        SELECT 1 FROM page_tags t WHERE t.page_id = p.id AND t.tag = ?5))
+ORDER BY title_rank ASC, score ASC, p.updated DESC
+LIMIT ?6 OFFSET ?7;
 ```
 
-- bm25 权重顺序与 FTS 列一一对应（page_id 列权重 0），列数为 4；M3 落地时用测试确认。
-- 摘要中的 « » 由前端转义后替换为高亮标签，禁止把 snippet 当 HTML 插入。
-- 返回结构含 mode 字段（fts / scan），前端可提示「简易搜索」。
+- bm25 权重顺序与 FTS 列一一对应（page_id 列权重 0），列数为 4；单个词项时标题 LIKE 与 FTS 结果合并，不重复计数。
+- 摘要中的 « » 由前端转义后替换为高亮标签，禁止把 snippet 当 HTML 插入；汉字之间的分词空格由 compact_snippet 去除。
+- 返回结构含 mode 字段（fts / title）；「仅标题」为 title，其余为 fts。
 
 #### 5.10.4 纯文本提取
 
 - 去掉 frontmatter 后逐行扫描：删除标题井号、列表符号、引用符号、强调标记（* _ ~ =）、图片与链接的 URL（保留链接文字）、代码围栏行（保留代码内容）。
 - 自定义块只索引 title，不索引 JSON。
 - 表格保留单元格文字，用空格分隔。
-- 连续空白压缩为一个空格；结果截断到 200KB/页，避免超长文件拖慢索引。
+- 连续空白压缩为一个空格；当前不截断单页正文，超长页会线性增加索引体积（见 ADR 0004）。
 
-#### 5.10.5 1–2 字查询降级
+#### 5.10.5 1–2 字查询
 
-- 遍历工作区 .md（同样跳过 .sujian），单文件读取上限 2MB。
-- 对每个词项做不区分大小写的子串匹配（中文按字符），全部命中才算命中。
-- 摘要取第一个命中位置前后各 40 个字符，命中处加 « »。
-- 最多返回 200 条，排序规则：标题命中优先，其次 updated 倒序。
-- 预算：500 页工作区 300ms 内返回；超过 2000 页时在 UI 提示「工作区较大，建议输入至少 3 个字」。
+- 不再遍历工作区文件。segment_cjk 让每个汉字单独成为一个 FTS token，查询也按同样方式切分，因此 1 个汉字即可命中。
+- 每个词项是一个短语前缀，全部词项 AND；摘要由 FTS5 snippet() 生成，不从磁盘读正文。
+- 预算：500 页工作区 200ms 内返回。索引未就绪时命令返回 DB_ERROR，前端显示重建进度而不是静默空结果。
 
 ### 5.11 history
 
 位置：.sujian/history/<pageId>/<UTC 时间>-<内容哈希前 8 位>.md。文件名示例：20261201T080211004Z-a1b2c3d4.md。
 
 - 每个文件是完整页面快照（frontmatter + 正文），保证可逐字恢复。
-- 快照时机：保存前，若新内容哈希与最近快照不同，且距最近快照 ≥ 5 分钟，则先写入旧内容快照；恢复历史、修复 frontmatter 前强制快照。
-- 保留策略：每页最多 100 个版本；超过 90 天的版本在保存后后台清理；只删本应用生成的命名格式，其他文件不动。
-- 列表：读目录、按文件名倒序，返回 versionId（文件名）、时间、大小；不查数据库。
-- 预览：只返回正文，不返回 frontmatter。
+- 快照时机：保存后，若正文与最近快照不同，且距最近快照 ≥ 5 分钟，则写入当前内容快照；历史面板提供「创建快照」手动入口，手动快照忽略节流。
+- 保留策略：每页最多 50 个版本、最多保留 30 天；写入后清理超出部分，应用启动时再执行一次幂等清理；只删本应用生成的命名格式，其他文件不动。
+- 列表：读目录、按时间倒序，返回 versionId（文件名）、时间、字数、字符数、文件大小；不查数据库。
+- 预览：返回 frontmatter 中的 title 与正文，不返回原始 frontmatter。
+- 对比：使用 diff 7.0.0 的 diffLines 计算行级差异；支持「选中一个版本 vs 当前内容」与「两个版本互比」，左右分栏高亮。
 - 恢复：
-  1. 对当前磁盘内容强制快照。
+  1. 对当前磁盘内容强制快照（即使距上次快照不足 5 分钟）。
   2. 读取目标版本，保留当前 id（保证 assets 可寻址），updated 改为当前时间，其余字段按版本内容。
   3. 原子写回页面文件，更新索引，返回 PageMeta。
 - 恢复是破坏性操作，按 6.2 二次确认。
@@ -779,12 +809,13 @@ meta.json：
 - 删除分区/笔记本：整个目录移入 payload，kind 标记 section / notebook。
 - 恢复：按 originalRelPath 还原；父目录缺失时用 meta 中的名称重建 notebook.json / section.json；目标冲突时在名称后加 (2)。
 - 彻底删除与清空回收站不可逆，按 6.2 处理。
-- 回收站不自动清理；损坏的 meta 条目显示为「无法恢复」，只能彻底删除。
-- 回收站大小在设置页只读展示，不做自动清理。
+- 回收站条目保留 30 天；应用启动时执行一次幂等清理，超过 30 天的条目自动彻底删除。
+- 损坏的 meta 条目显示为「无法恢复」，只能彻底删除；彻底删除与清空回收站需输入「删除」二次确认。
+- 回收站大小在设置页只读展示。
 
 ### 5.16 版本与迁移
 
-- workspace.json.schemaVersion 当前 1；index.db 的 meta.schema_version 当前 1。
+- workspace.json.schemaVersion 当前 1；index.db 的 meta.schema_version 当前 3（搜索索引变更见 ADR 0004）。
 - 打开更高版本工作区直接拒绝，返回 WORKSPACE_VERSION_TOO_NEW，并提示升级应用；不得尝试读取。
 - 迁移规则：每次版本 +1 提供 up 函数；迁移前把 workspace.json 复制为 workspace.v<旧版本>.bak；迁移失败回滚并保留备份。
 - 迁移只改元数据，不改正文；不得在迁移中重写 .md。
@@ -814,16 +845,16 @@ meta.json：
 | --- | --- | --- |
 | Ctrl+N | 全局 | 在当前分区新建页；焦点在笔记本上则建到「未分区」；无工作区时先选择工作区 |
 | F2 | 树 / 页签 | 重命名当前焦点节点或当前页；页改 title，笔记本/分区改 name |
-| Ctrl+K | 全局 | 打开命令面板 |
+| Ctrl+K | 全局 | 打开快速切换：最近访问 10 页 + 最近修改 10 页，可按标题、路径、拼音首字母匹配 |
 | Ctrl+S | 全局 | 立即保存当前页，忽略防抖，显示「已保存」 |
-| Ctrl+Shift+F | 全局 | 聚焦搜索框并全选 |
+| Ctrl+Shift+F | 全局 | 打开全局搜索面板并聚焦输入框 |
 | Ctrl+W | 全局 | 关闭当前页签；脏页先保存 |
 | Ctrl+Tab / Ctrl+Shift+Tab | 全局 | 下一个 / 上一个页签 |
 | Enter | 树 | 打开选中项；分区展开/折叠 |
 | ↑ / ↓ | 树 | 移动焦点 |
 | ← / → | 树 | 折叠 / 展开 |
 | Delete | 树 | 删除选中节点，进入二次确认 |
-| Esc | 全局 | 关闭菜单/浮层；块全屏时退出全屏；命令面板打开时关闭面板 |
+| Esc | 全局 | 关闭菜单/浮层；块全屏时退出全屏；搜索面板或快速切换打开时关闭 |
 | Ctrl+B / Ctrl+I | 编辑器 | 加粗 / 斜体 |
 | Ctrl+Z / Ctrl+Shift+Z | 编辑器 | 撤销 / 重做 |
 | / | 编辑器空段落 | 打开斜杠菜单 |
@@ -875,11 +906,22 @@ meta.json：
 - 「移动到…」用对话框选择目标分区，禁止拖拽。
 - 笔记本节点不提供「移动到…」。
 
-命令面板（Ctrl+K）：
+快速切换（Ctrl+K）：
 
-- 命令：新建页、新建分区、新建笔记本、保存、重建索引、切换主题（浅色/深色/跟随系统）、导出当前页、打开回收站、打开历史版本、聚焦搜索。
-- 页面跳转：输入即搜最近页面，Enter 打开。
-- 模糊匹配采用子序列匹配，匹配字符高亮；无结果显示「没有匹配的命令」。
+- 两组结果：最近访问 10 页、最近修改 10 页；重复页只在最近访问组出现。
+- 输入即过滤；匹配标题、笔记本/分区路径与拼音首字母，采用子序列匹配并高亮命中字符；无结果显示「没有匹配的页面」。
+- ↑↓ 选择，Enter 打开，Esc 关闭；打开后记录到最近访问。
+
+全局搜索（Ctrl+Shift+F）：
+
+- 输入 100ms 防抖后调用 search；结果按标题命中、正文 bm25、updated 倒序排列，显示标题、笔记本/分区路径与高亮片段。
+- 筛选：笔记本、分区、标签、仅标题；分页每次 50 条，滚动到底部加载更多。
+- 点击结果打开页并滚动到首个命中，命中词高亮 2 秒；正文无命中时回到页首并短暂高亮标题。
+- 索引重建中显示进度条与已完成/总数；未就绪时不返回空结果，而是显示状态说明。
+
+大纲（右栏，编辑态）：
+
+- 只列 H1–H4，按层级缩进；滚动时当前标题高亮，点击平滑滚动到对应标题；父级标题可折叠。
 
 ### 6.4 保存状态与反馈
 
@@ -910,7 +952,7 @@ meta.json：
 - 对话框使用 Radix Dialog，自动焦点陷阱、Esc 关闭、关闭后焦点回到触发元素。
 - 焦点可见：统一 focus-visible ring，不允许 outline: none。
 - 编辑器内 Tab 在代码块中插入缩进，其余位置不劫持 Tab；提供菜单项插入缩进。
-- 颜色对比度正文 ≥ 4.5:1；深浅主题都需检查。
+- 颜色对比度正文 ≥ 4.5:1，深色主题正文与背景 ≥ 12:1；深浅主题都需检查。
 - 动效克制：只做 120–160ms 的透明度与位移过渡，尊重 prefers-reduced-motion。
 
 ## 7. 代码规范
@@ -1049,8 +1091,7 @@ pub struct StorageError {
 | 打开 500 页工作区（索引可用） | < 800ms | 打点 workspace_open 返回 |
 | 全量重建 500 页 | < 5s | 打点 index_rebuild |
 | 树展开/切换页 | < 100ms | 交互到下一帧 |
-| 搜索（≥3 字） | < 200ms | 输入到结果渲染 |
-| 搜索（1–2 字扫描） | < 300ms | 同上 |
+| 搜索（FTS，1 字起） | < 200ms | 输入到结果渲染 |
 | 空闲内存（20 页签） | < 350MB | 任务管理器工作集 |
 | 安装包 | < 40MB | NSIS 产物 |
 
@@ -1066,12 +1107,12 @@ pub struct StorageError {
 - Excalidraw 与 mind-elixir 只允许出现在 blocks 目录的动态 import 中，模块顶层不得 import。
 - lowlight 只注册白名单语言（bash、css、html、javascript、json、markdown、python、rust、sql、typescript、yaml、c），不注册全量。
 - 树不做虚拟滚动；折叠渲染 + React.memo + content-visibility: auto；节点超过 2000 时再评估方案并写 ADR。
-- 搜索输入防抖 200ms，并用请求序号丢弃过期结果。
+- 搜索输入防抖 100ms，并用活动查询键丢弃过期分页结果。
 - 保存按页单飞：同页同时只有一个保存请求；新内容在完成后合并保存。
 - 图片 Blob 缓存上限 50MB，LRU 淘汰并 revoke。
 - 启动时先渲染磁盘树，索引增量同步在后台进行，不阻塞编辑器可用。
 - 编辑器内容不进入 React 状态；击键不触发 store 更新，只有脏标记变化才通知。
-- 大纲提取在编辑器空闲（requestIdleCallback 或 300ms 防抖）时进行。
+- 大纲提取在编辑器更新后 200ms 防抖进行，滚动高亮用 IntersectionObserver，不在 scroll 中同步布局。
 
 ## 9. UI 文案与语言
 
@@ -1079,7 +1120,7 @@ pub struct StorageError {
 - 所有文案集中在 src/locales/zh-CN.ts，扁平 key，例如 tree.newPage；组件通过 t("tree.newPage") 读取。
 - 不引入 i18n 框架，不写复数规则；未来多语言时替换该模块即可。
 - 标点使用中文全角；快捷键、路径、代码使用半角；中英文之间加空格。
-- 日期显示 yyyy-MM-dd HH:mm，使用 Intl.DateTimeFormat("zh-CN")；相对时间只用于「刚刚」「今天」。
+- 日期显示统一三态：今天显示「今天 14:32」，今年显示「3月5日 14:32」，跨年显示「2025年3月5日 14:32」；页面顶部、属性面板、历史面板与回收站共用 `formatTimestamp`。
 - 窗口标题：<页标题> - 素笺；未打开页时为 素笺。
 - 错误文案结构：现象 → 原因（可无）→ 下一步动作。
 - 禁止中英混排的按钮（如 OK、Cancel），使用「确定」「取消」。
@@ -1097,13 +1138,16 @@ pub struct StorageError {
 5. 插入脑图与画板，编辑后重开内容一致；首屏网络面板不加载对应 chunk。
 6. 连续输入 1 万字，无可感卡顿；Ctrl+S 后状态显示已保存。
 7. 用外部编辑器修改当前页并保存，回到素笺触发冲突提示，三个选项行为正确。
-8. 删除页，回收站恢复；恢复后图片与脑图仍可用。
-9. 修改正文并保存两次，历史版本可预览与恢复，恢复前自动备份。
-10. 搜索 3 字以上与 2 字以内关键词均能命中并高亮。
+8. 删除页，回收站显示条目、原位置与删除时间；还原到原位置，恢复后图片与脑图仍可用；彻底删除与清空需输入「删除」。
+9. 修改正文并保存，点击历史面板「创建快照」后版本可见；可预览、与当前对比并恢复，恢复前自动备份当前内容。等待 5 分钟后自动保存也应产生快照。
+10. Ctrl+Shift+F 搜索中英文、1 字与多字关键词均能命中；标题命中排在正文命中之前，正文命中按修改时间倒序；点击结果能打开并定位，命中词高亮 2 秒；笔记本/分区/标签筛选与「仅标题」生效。
 11. 导出页面与笔记本，目标目录用 Typora 打开图片正常。
 12. 删除 index.db 后重启，索引自动重建，搜索正常。
 13. 切换深浅主题并重启，选择保留。
 14. 构建安装包，在干净 Windows 上安装、运行、卸载。
+15. 页面顶部、属性面板、历史面板与回收站的时间格式一致：今天显示「今天 14:32」，今年显示「3月5日 14:32」，跨年显示「2025年3月5日 14:32」。
+16. Ctrl+K 打开快速切换，最近访问与最近修改各 10 条，输入标题、路径或拼音首字母均可过滤，Enter 打开。
+17. 右栏大纲列出 H1–H4，滚动时当前标题高亮，点击平滑滚动，父级可折叠。
 
 ### 10.2 完成定义
 

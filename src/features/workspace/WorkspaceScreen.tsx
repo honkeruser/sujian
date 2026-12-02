@@ -30,7 +30,7 @@ export function WorkspaceScreen({ workspace, onSwitch }: WorkspaceScreenProps) {
             <Button
               variant="ghost"
               size="sm"
-              leadingIcon={<ArrowLeftRight size={14} aria-hidden="true" />}
+              leadingIcon={<ArrowLeftRight size={16} aria-hidden="true" />}
               onClick={onSwitch}
             >
               {t("workspace.switch")}

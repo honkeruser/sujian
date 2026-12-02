@@ -1,5 +1,2 @@
-export type ThemeMode = "system" | "light" | "dark";
-
-export function applyTheme(mode: ThemeMode): void {
-  document.documentElement.dataset.theme = mode;
-}
+export type { AppearanceTheme as ThemeMode } from "./appearance";
+export { applyAppearance as applyTheme } from "./appearance";

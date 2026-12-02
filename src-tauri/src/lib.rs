@@ -1,14 +1,11 @@
 use tauri::Manager;
 
-#[cfg(test)]
-#[allow(dead_code)]
 mod commands;
-#[cfg(test)]
 mod fsx;
-#[cfg(test)]
 mod model;
-#[cfg(test)]
 mod storage;
+
+use storage::app_state::AppState;
 
 pub fn run() {
     tauri::Builder::default()
@@ -20,6 +17,50 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let config_dir = app.path().app_config_dir()?;
+            let state = AppState::init(config_dir)?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_state_get,
+            commands::workspace_open,
+            commands::workspace_create,
+            commands::workspace_recent_remove,
+            commands::workspace_settings_update,
+            commands::tree_read,
+            commands::notebook_create,
+            commands::section_create,
+            commands::page_create,
+            commands::page_read,
+            commands::page_save,
+            commands::page_tags_update,
+            commands::history_list,
+            commands::history_read,
+            commands::history_snapshot_create,
+            commands::history_restore,
+            commands::trash_list,
+            commands::trash_restore,
+            commands::trash_purge,
+            commands::trash_empty,
+            commands::node_rename,
+            commands::node_delete,
+            commands::node_move,
+            commands::page_move,
+            commands::search,
+            commands::index_rebuild,
+            commands::index_status,
+            commands::index_tags,
+            commands::export_page,
+            commands::image_save,
+            commands::image_read,
+            commands::mindmap_save,
+            commands::mindmap_load,
+            commands::mindmap_duplicate,
+            commands::draw_save,
+            commands::draw_load,
+        ])
         .run(tauri::generate_context!())
         .expect("failed to run Sujian");
 }

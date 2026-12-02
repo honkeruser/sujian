@@ -1,214 +1,203 @@
+import { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
   FileText,
-  Folder,
+  Files,
+  FolderPlus,
   Plus,
   Search,
   Settings,
+  Trash2,
 } from "lucide-react";
-import type { MockNotebook } from "../../fixtures/mock-data";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
+import { useTreeStore } from "../../stores/tree-store";
+import { findCursor } from "../tree/tree-model";
+import { TreeView } from "../tree/TreeView";
 
 interface SidebarProps {
-  notebooks: MockNotebook[];
-  currentPageId: string;
-  expandedIds: ReadonlySet<string>;
-  onToggleExpanded: (id: string) => void;
-  onSelectPage: (pageId: string) => void;
-  onNewPage: () => void;
+  workspaceName: string;
+  width: number;
+  onOpenSearch: () => void;
   onOpenPalette: () => void;
   onOpenSettings: () => void;
+  onOpenTrash: () => void;
 }
 
 export function Sidebar({
-  notebooks,
-  currentPageId,
-  expandedIds,
-  onToggleExpanded,
-  onSelectPage,
-  onNewPage,
+  workspaceName,
+  width,
+  onOpenSearch,
   onOpenPalette,
   onOpenSettings,
+  onOpenTrash,
 }: SidebarProps) {
+  const notebooks = useTreeStore((state) => state.notebooks);
+  const selectedPath = useTreeStore((state) => state.selectedPath);
+  const createNotebook = useTreeStore((state) => state.createNotebook);
+  const createSection = useTreeStore((state) => state.createSection);
+  const createPage = useTreeStore((state) => state.createPage);
+  const createPageForNotebook = useTreeStore((state) => state.createPageForNotebook);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Node && !rootRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const cursor = selectedPath ? findCursor(notebooks, selectedPath) : null;
+  const targetNotebook = cursor?.notebook ?? notebooks[0] ?? null;
+  const targetSection = cursor?.section ?? targetNotebook?.sections[0] ?? null;
+
+  function closeMenu() {
+    setMenuOpen(false);
+  }
+
   return (
     <aside
       aria-label={t("tree.notebooks")}
-      className="flex h-full w-[260px] shrink-0 flex-col border-r border-line bg-surface"
+      style={{ width }}
+      className="flex h-full shrink-0 flex-col border-r border-line bg-surface"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3">
-        <div
-          aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent font-serif text-sm text-white"
-        >
-          素
+      <div ref={rootRef} className="relative border-b border-line">
+        <div className="flex h-14 items-center gap-2 px-3">
+          <div
+            aria-hidden="true"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent font-serif text-sm text-on-accent"
+          >
+            {t("app.mark")}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-semibold leading-tight text-primary">
+              {workspaceName}
+            </p>
+            <p className="mt-0.5 text-[10px] leading-tight text-tertiary">
+              {t("layout.workspaceHint")}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((value) => !value)}
+            title={t("tree.new")}
+            aria-label={t("tree.new")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className={cn(
+              "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle hover:text-primary",
+              menuOpen && "bg-selected text-accent",
+            )}
+          >
+            <Plus size={16} aria-hidden="true" />
+          </button>
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold leading-tight text-primary">
-            {t("layout.workspaceName")}
-          </p>
-          <p className="mt-0.5 text-[10px] leading-tight text-tertiary">
-            {t("layout.workspaceHint")}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onNewPage}
-          title={t("layout.newPage")}
-          aria-label={t("layout.newPage")}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-subtle hover:text-primary"
-        >
-          <Plus size={16} aria-hidden="true" />
-        </button>
+
+        {menuOpen ? (
+          <div
+            role="menu"
+            aria-label={t("tree.new")}
+            className="absolute right-2 top-[52px] z-40 w-52 rounded-xl border border-line bg-surface p-1.5 shadow-[var(--shadow-menu)]"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeMenu();
+                void createNotebook();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
+            >
+              <FolderPlus size={16} aria-hidden="true" />
+              {t("tree.newNotebook")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!targetNotebook}
+              onClick={() => {
+                closeMenu();
+                if (targetNotebook) {
+                  void createSection(targetNotebook.relPath);
+                }
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FolderPlus size={16} aria-hidden="true" />
+              {t("tree.newSection")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!targetNotebook}
+              onClick={() => {
+                closeMenu();
+                if (cursor?.section) {
+                  void createPage(cursor.section.relPath);
+                } else if (targetNotebook) {
+                  void createPageForNotebook(targetNotebook.relPath);
+                }
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FileText size={16} aria-hidden="true" />
+              {t("tree.newPage")}
+            </button>
+            {targetSection ? (
+              <p className="px-2.5 pb-1 pt-1 text-[10px] text-tertiary">
+                {targetSection.name}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        <ul role="tree" aria-label={t("tree.notebooks")} className="space-y-0.5">
-          {notebooks.map((notebook) => {
-            const notebookExpanded = expandedIds.has(notebook.id);
-            const pageCount = notebook.sections.reduce(
-              (total, section) => total + section.pages.length,
-              0,
-            );
-            return (
-              <li
-                key={notebook.id}
-                role="treeitem"
-                aria-level={1}
-                aria-expanded={notebookExpanded}
-              >
-                <button
-                  type="button"
-                  onClick={() => onToggleExpanded(notebook.id)}
-                  className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-subtle"
-                >
-                  {notebookExpanded ? (
-                    <ChevronDown
-                      size={13}
-                      className="shrink-0 text-tertiary"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ChevronRight
-                      size={13}
-                      className="shrink-0 text-tertiary"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span aria-hidden="true" className="text-sm leading-none">
-                    {notebook.icon}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{notebook.name}</span>
-                  <span className="shrink-0 text-[10px] font-normal text-tertiary">
-                    {pageCount}
-                  </span>
-                </button>
-
-                {notebookExpanded ? (
-                  <ul role="group" className="mt-0.5 space-y-0.5 pl-4">
-                    {notebook.sections.map((section) => {
-                      const sectionExpanded = expandedIds.has(section.id);
-                      return (
-                        <li
-                          key={section.id}
-                          role="treeitem"
-                          aria-level={2}
-                          aria-expanded={sectionExpanded}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onToggleExpanded(section.id)}
-                            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-[13px] text-secondary hover:bg-subtle hover:text-primary"
-                          >
-                            {sectionExpanded ? (
-                              <ChevronDown
-                                size={12}
-                                className="shrink-0 text-tertiary"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <ChevronRight
-                                size={12}
-                                className="shrink-0 text-tertiary"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <Folder
-                              size={14}
-                              className="shrink-0 text-tertiary"
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 flex-1 truncate">
-                              {section.name}
-                            </span>
-                            <span className="shrink-0 text-[10px] text-tertiary">
-                              {section.pages.length}
-                            </span>
-                          </button>
-
-                          {sectionExpanded ? (
-                            <ul role="group" className="mt-0.5 space-y-0.5 pl-3">
-                              {section.pages.map((page) => {
-                                const selected = page.id === currentPageId;
-                                const title =
-                                  page.title.trim() || t("page.untitled");
-                                return (
-                                  <li
-                                    key={page.id}
-                                    role="treeitem"
-                                    aria-level={3}
-                                    aria-selected={selected}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => onSelectPage(page.id)}
-                                      aria-current={selected ? "page" : undefined}
-                                      className={cn(
-                                        "flex w-full items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-[13px]",
-                                        selected
-                                          ? "bg-selected text-primary"
-                                          : "text-secondary hover:bg-subtle hover:text-primary",
-                                      )}
-                                    >
-                                      <FileText
-                                        size={14}
-                                        className={cn(
-                                          "shrink-0",
-                                          selected
-                                            ? "text-accent"
-                                            : "text-tertiary",
-                                        )}
-                                        aria-hidden="true"
-                                      />
-                                      <span className="min-w-0 flex-1 truncate">
-                                        {title}
-                                      </span>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <TreeView />
 
       <div className="shrink-0 space-y-1 border-t border-line p-2">
+        <button
+          type="button"
+          onClick={onOpenTrash}
+          className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-secondary hover:bg-subtle hover:text-primary"
+        >
+          <Trash2 size={16} aria-hidden="true" />
+          <span>{t("trash.title")}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-secondary hover:bg-subtle hover:text-primary"
+        >
+          <Search size={16} aria-hidden="true" />
+          <span>{t("layout.search")}</span>
+          <kbd className="ml-auto rounded border border-line bg-app px-1.5 py-0.5 text-[10px] text-tertiary">
+            Ctrl Shift F
+          </kbd>
+        </button>
         <button
           type="button"
           onClick={onOpenPalette}
           className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-secondary hover:bg-subtle hover:text-primary"
         >
-          <Search size={15} aria-hidden="true" />
-          <span>{t("layout.search")}</span>
+          <Files size={16} aria-hidden="true" />
+          <span>{t("layout.quickSwitch")}</span>
           <kbd className="ml-auto rounded border border-line bg-app px-1.5 py-0.5 text-[10px] text-tertiary">
             Ctrl K
           </kbd>
@@ -218,7 +207,7 @@ export function Sidebar({
           onClick={onOpenSettings}
           className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-xs text-secondary hover:bg-subtle hover:text-primary"
         >
-          <Settings size={15} aria-hidden="true" />
+          <Settings size={16} aria-hidden="true" />
           <span>{t("layout.settings")}</span>
         </button>
       </div>

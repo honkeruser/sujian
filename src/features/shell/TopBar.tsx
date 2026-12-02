@@ -1,32 +1,45 @@
-import { ChevronRight, Focus, Minimize2 } from "lucide-react";
-import type { ThemeMode } from "../../app/theme";
+import {
+  ChevronRight,
+  Focus,
+  Minimize2,
+  Network,
+  PenTool,
+} from "lucide-react";
 import { MoreMenu } from "../../components/MoreMenu";
-import type { PageLocation } from "../../fixtures/mock-data";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
 
 interface TopBarProps {
-  location: PageLocation | null;
+  notebookName: string | null;
+  sectionName: string | null;
+  pageTitle: string | null;
+  canInsertMindmap: boolean;
+  onInsertMindmap: () => void;
+  canInsertDraw: boolean;
+  onInsertDraw: () => void;
   focusMode: boolean;
   onToggleFocus: () => void;
-  theme: ThemeMode;
-  onThemeChange: (theme: ThemeMode) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenSettings: () => void;
 }
 
 export function TopBar({
-  location,
+  notebookName,
+  sectionName,
+  pageTitle,
+  canInsertMindmap,
+  onInsertMindmap,
+  canInsertDraw,
+  onInsertDraw,
   focusMode,
   onToggleFocus,
-  theme,
-  onThemeChange,
   inspectorOpen,
   onToggleInspector,
   onOpenSettings,
 }: TopBarProps) {
-  const pageTitle = location?.page.title.trim() || t("page.untitled");
+  const title = pageTitle?.trim() || t("page.untitled");
+  const hasPage = Boolean(notebookName && sectionName && pageTitle);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-app px-4">
@@ -34,17 +47,17 @@ export function TopBar({
         aria-label="面包屑"
         className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-secondary"
       >
-        {location ? (
+        {hasPage ? (
           <>
-            <span className="min-w-0 truncate">{location.notebook.name}</span>
+            <span className="min-w-0 truncate">{notebookName}</span>
             <ChevronRight
-              size={12}
+              size={16}
               className="shrink-0 text-tertiary"
               aria-hidden="true"
             />
-            <span className="min-w-0 truncate">{location.section.name}</span>
+            <span className="min-w-0 truncate">{sectionName}</span>
             <ChevronRight
-              size={12}
+              size={16}
               className="shrink-0 text-tertiary"
               aria-hidden="true"
             />
@@ -52,7 +65,7 @@ export function TopBar({
               aria-current="page"
               className="min-w-0 truncate font-medium text-primary"
             >
-              {pageTitle}
+              {title}
             </span>
           </>
         ) : (
@@ -61,6 +74,28 @@ export function TopBar({
       </nav>
 
       <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onInsertMindmap}
+          disabled={!canInsertMindmap}
+          title={t("editor.mindmap.insert")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
+        >
+          <Network size={16} aria-hidden="true" />
+          <span>{t("editor.mindmap.insert")}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onInsertDraw}
+          disabled={!canInsertDraw}
+          title={t("editor.draw.insert")}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
+        >
+          <PenTool size={16} aria-hidden="true" />
+          <span>{t("editor.draw.insert")}</span>
+        </button>
+
         <button
           type="button"
           aria-pressed={focusMode}
@@ -73,16 +108,14 @@ export function TopBar({
           )}
         >
           {focusMode ? (
-            <Minimize2 size={15} aria-hidden="true" />
+            <Minimize2 size={16} aria-hidden="true" />
           ) : (
-            <Focus size={15} aria-hidden="true" />
+            <Focus size={16} aria-hidden="true" />
           )}
           <span>{focusMode ? t("layout.exitFocus") : t("layout.focus")}</span>
         </button>
 
         <MoreMenu
-          theme={theme}
-          onThemeChange={onThemeChange}
           inspectorOpen={inspectorOpen}
           onToggleInspector={onToggleInspector}
           onOpenSettings={onOpenSettings}

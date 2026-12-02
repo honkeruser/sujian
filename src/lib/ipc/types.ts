@@ -4,10 +4,11 @@ export type StorageErrorCode =
   | "WORKSPACE_VERSION_TOO_NEW"
   | "INVALID_PATH"
   | "RESERVED_NAME"
-  | "NAME_CONFLICT"
+  | "CONFLICT"
+  | "PERMISSION"
   | "NOT_FOUND"
   | "ALREADY_EXISTS"
-  | "IO_ERROR"
+  | "IO"
   | "DB_ERROR"
   | "PARSE_ERROR"
   | "INVALID_FRONTMATTER"
@@ -29,11 +30,30 @@ export interface AppError extends StorageErrorPayload {
   userMessage: string;
 }
 
+export interface WorkspaceSettings {
+  theme: string;
+  editorFontSize: number;
+  accentColor: string;
+  readingFont: string;
+  editorLineWidth: number;
+  editorLineHeight: number;
+  uiDensity: string;
+  cornerRadius: number;
+  autoSaveDelayMs: number;
+  defaultNotebookId: string | null;
+  lastOpenPage: string | null;
+  expandedPaths: string[];
+  selectedPath: string | null;
+  sidebarWidth: number | null;
+  inspectorWidth: number | null;
+}
+
 export interface WorkspaceInfo {
   path: string;
   name: string;
   id: string;
   createdAt: string;
+  settings: WorkspaceSettings;
 }
 
 export interface RecentWorkspace {
@@ -46,5 +66,109 @@ export interface RecentWorkspace {
 export interface AppStateView {
   recentWorkspaces: RecentWorkspace[];
   lastWorkspace: string | null;
+}
+
+export type NodeKind = "notebook" | "section" | "page";
+
+export interface NodeRef {
+  relPath: string;
+  name: string;
+  kind: NodeKind;
+  id: string;
+}
+
+export type IndexState = "ready" | "rebuilding" | "unavailable";
+
+export interface IndexStatusView {
+  state: IndexState;
+  done: number;
+  total: number;
+  pageCount: number;
+  message: string | null;
+}
+
+export interface PageNode {
+  id: string;
+  title: string;
+  relPath: string;
+  created: string;
+  updated: string;
+  broken: boolean;
+}
+
+export interface SectionNode {
+  id: string;
+  name: string;
+  relPath: string;
+  order: number;
+  broken: boolean;
+  pages: PageNode[];
+}
+
+export interface NotebookNode {
+  id: string;
+  name: string;
+  icon: string;
+  relPath: string;
+  order: number;
+  broken: boolean;
+  sections: SectionNode[];
+}
+
+export type WorkspaceSettingsPatch = Partial<
+  Pick<
+    WorkspaceSettings,
+    | "theme"
+    | "editorFontSize"
+    | "accentColor"
+    | "readingFont"
+    | "editorLineWidth"
+    | "editorLineHeight"
+    | "uiDensity"
+    | "cornerRadius"
+    | "autoSaveDelayMs"
+    | "defaultNotebookId"
+    | "lastOpenPage"
+    | "expandedPaths"
+    | "selectedPath"
+    | "sidebarWidth"
+    | "inspectorWidth"
+  >
+>;
+
+export interface MindmapSaved {
+  file: string;
+  title: string;
+  updated: string;
+  mtimeMs: number;
+  nodeCount: number;
+}
+
+export interface MindmapFile {
+  file: string;
+  title: string;
+  data: unknown;
+  updated: string | null;
+  mtimeMs: number;
+  nodeCount: number;
+  thumbnailSvg: string | null;
+}
+
+export interface DrawSaved {
+  file: string;
+  title: string;
+  updated: string;
+  mtimeMs: number;
+  elementCount: number;
+}
+
+export interface DrawFile {
+  file: string;
+  title: string;
+  scene: unknown;
+  updated: string | null;
+  mtimeMs: number;
+  elementCount: number;
+  thumbnailSvg: string | null;
 }
 

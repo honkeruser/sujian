@@ -47,7 +47,7 @@ export function ErrorBanner({ error, onDismiss }: ErrorBannerProps) {
             aria-label={t("error.dismiss")}
             className="rounded-md p-1 text-muted transition-colors hover:bg-seal/10 hover:text-seal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40"
           >
-            <X size={15} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         ) : null}
       </div>

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { toAppError } from "../lib/errors";
-import * as ipc from "../lib/ipc/client";
+import * as ipc from "../lib/storage";
 import type {
   AppError,
   RecentWorkspace,

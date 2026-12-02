@@ -6,33 +6,26 @@ import {
   MoreHorizontal,
   Settings as SettingsIcon,
 } from "lucide-react";
-import type { ThemeMode } from "../app/theme";
+import { THEME_OPTIONS } from "../app/appearance";
 import { cn } from "../lib/format";
 import { t } from "../locales/zh-CN";
+import { useAppearanceStore } from "../stores/appearance-store";
 
 interface MoreMenuProps {
-  theme: ThemeMode;
-  onThemeChange: (theme: ThemeMode) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenSettings: () => void;
 }
 
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemeMode; label: string }> = [
-  { value: "system", label: t("settings.themeSystem") },
-  { value: "light", label: t("settings.themeLight") },
-  { value: "dark", label: t("settings.themeDark") },
-];
-
 export function MoreMenu({
-  theme,
-  onThemeChange,
   inspectorOpen,
   onToggleInspector,
   onOpenSettings,
 }: MoreMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const theme = useAppearanceStore((state) => state.settings.theme);
+  const updateAppearance = useAppearanceStore((state) => state.update);
 
   useEffect(() => {
     if (!open) {
@@ -69,7 +62,7 @@ export function MoreMenu({
         onClick={() => setOpen((value) => !value)}
         className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary"
       >
-        <MoreHorizontal size={15} aria-hidden="true" />
+        <MoreHorizontal size={16} aria-hidden="true" />
         <span>{t("layout.more")}</span>
       </button>
 
@@ -91,7 +84,7 @@ export function MoreMenu({
                 role="menuitemradio"
                 aria-checked={active}
                 onClick={() => {
-                  onThemeChange(option.value);
+                  updateAppearance({ theme: option.value });
                   setOpen(false);
                 }}
                 className={cn(
@@ -102,9 +95,9 @@ export function MoreMenu({
                 )}
               >
                 <span className="flex w-4 justify-center">
-                  {active ? <Check size={12} aria-hidden="true" /> : null}
+                  {active ? <Check size={16} aria-hidden="true" /> : null}
                 </span>
-                <span>{option.label}</span>
+                <span>{t(option.labelKey)}</span>
               </button>
             );
           })}
@@ -121,9 +114,9 @@ export function MoreMenu({
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
           >
             {inspectorOpen ? (
-              <EyeOff size={13} aria-hidden="true" />
+              <EyeOff size={16} aria-hidden="true" />
             ) : (
-              <Eye size={13} aria-hidden="true" />
+              <Eye size={16} aria-hidden="true" />
             )}
             <span>
               {inspectorOpen
@@ -141,7 +134,7 @@ export function MoreMenu({
             }}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
           >
-            <SettingsIcon size={13} aria-hidden="true" />
+            <SettingsIcon size={16} aria-hidden="true" />
             <span>{t("more.settings")}</span>
           </button>
         </div>

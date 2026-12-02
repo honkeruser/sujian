@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { BrandMark } from "../../components/BrandMark";
 import { Button } from "../../components/Button";
+import { EmptyStateIllustration } from "../../components/EmptyStateIllustration";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { cn, formatDateTime } from "../../lib/format";
 import type { AppError, RecentWorkspace } from "../../lib/ipc/types";
@@ -77,6 +78,12 @@ export function WelcomeScreen({
 
         <main className="my-auto grid items-center gap-14 py-12 lg:grid-cols-[1.15fr_0.85fr]">
           <section aria-labelledby="welcome-heading">
+            <div className="mb-7 flex items-center gap-4">
+              <EmptyStateIllustration variant="workspace" size={112} />
+              <p className="max-w-[13rem] text-xs leading-6 text-tertiary">
+                {t("welcome.emptyGuide")}
+              </p>
+            </div>
             <p className="text-xs font-medium tracking-[0.2em] text-seal">
               {t("welcome.eyebrow")}
             </p>
@@ -179,7 +186,7 @@ export function WelcomeScreen({
                           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40 disabled:cursor-not-allowed"
                         >
                           <Clock
-                            size={14}
+                            size={16}
                             className="shrink-0 text-muted"
                             aria-hidden="true"
                           />
@@ -209,7 +216,7 @@ export function WelcomeScreen({
                           title={t("welcome.removeRecent")}
                           className="rounded-md p-1.5 text-muted opacity-0 transition hover:bg-line/60 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40 group-hover:opacity-100"
                         >
-                          <X size={14} aria-hidden="true" />
+                          <X size={16} aria-hidden="true" />
                         </button>
                       </div>
                     </li>

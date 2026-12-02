@@ -5,4 +5,5 @@ src-tauri/gen/
 *.log
 .DS_Store
 .ohmyagent/
+.tmp/
 

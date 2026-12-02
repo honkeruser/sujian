@@ -1,0 +1,151 @@
+use std::path::{Path, PathBuf};
+
+use crate::fsx::{atomic, winpath};
+
+use super::error::StorageError;
+use super::fs_repo;
+use super::Storage;
+
+fn export_dir(raw: &str) -> Result<PathBuf, StorageError> {
+    let path = Path::new(raw.trim());
+    if !path.is_absolute() {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export folder must be an absolute path",
+        )
+        .with_path(raw));
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|err| {
+        StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            format!("export folder is not available: {err}"),
+        )
+        .with_path(winpath::display_path(path))
+    })?;
+    if !canonical.is_dir() {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export target is not a folder",
+        )
+        .with_path(winpath::display_path(&canonical)));
+    }
+    Ok(canonical)
+}
+
+fn copy_tree(source: &Path, target: &Path, written: &mut Vec<String>) -> Result<(), StorageError> {
+    std::fs::create_dir_all(target).map_err(|err| StorageError::io(Some(target), &err))?;
+    let entries = std::fs::read_dir(source).map_err(|err| StorageError::io(Some(source), &err))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            copy_tree(&path, &target.join(entry.file_name()), written)?;
+            continue;
+        }
+        let original_name = entry.file_name().to_string_lossy().to_string();
+        let (base, extension) = match original_name.rsplit_once('.') {
+            Some((base, extension)) if !base.is_empty() => {
+                (base.to_string(), Some(extension.to_string()))
+            }
+            _ => (original_name.clone(), None),
+        };
+        let file_name = winpath::unique_member_name(&base, extension.as_deref(), target);
+        let destination = target.join(&file_name);
+        std::fs::copy(&path, &destination).map_err(|err| StorageError::io(Some(&path), &err))?;
+        written.push(winpath::display_path(&destination));
+    }
+    Ok(())
+}
+
+/// Exports one page and its assets as a self-contained Markdown package.
+pub fn export_page(
+    storage: &Storage,
+    rel_path: &str,
+    dest_dir: &str,
+) -> Result<Vec<String>, StorageError> {
+    let content = fs_repo::read_page(storage, rel_path)?;
+    let destination = export_dir(dest_dir)?;
+    let source_rel = content.meta.rel_path.clone();
+    let source = storage.resolve(&source_rel)?;
+    let raw =
+        std::fs::read_to_string(&source).map_err(|err| StorageError::io_rel(&source_rel, &err))?;
+
+    // A single-page export puts the page at the package root, so workspace
+    // absolute asset links become package-relative.
+    let exported = raw.replace(".sujian/assets/", "assets/");
+    let title = winpath::sanitize_name(&content.meta.title);
+    let file_name = winpath::unique_member_name(&title, Some("md"), &destination);
+    let page_path = destination.join(&file_name);
+    atomic::write_atomic(&page_path, exported.as_bytes())?;
+
+    let mut written = vec![winpath::display_path(&page_path)];
+    let assets_source = storage
+        .root()
+        .join(".sujian")
+        .join("assets")
+        .join(&content.meta.id);
+    if assets_source.is_dir() {
+        let assets_target = destination.join("assets").join(&content.meta.id);
+        copy_tree(&assets_source, &assets_target, &mut written)?;
+    }
+    Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+
+    use super::export_page;
+    use crate::storage::fs_repo::{create_notebook, create_page, create_section, save_page};
+    use crate::storage::Storage;
+
+    fn workspace() -> (TempDir, Arc<Storage>) {
+        let temp = TempDir::new().expect("temp dir");
+        let root = temp.path().join("我的笔记");
+        std::fs::create_dir_all(root.join(".sujian/assets")).expect("assets");
+        std::fs::create_dir_all(root.join(".sujian/history")).expect("history");
+        std::fs::create_dir_all(root.join(".sujian/trash")).expect("trash");
+        let storage = Storage::open(root).expect("open storage");
+        (temp, Arc::new(storage))
+    }
+
+    #[test]
+    fn exports_page_markdown_and_assets() {
+        let (temp, storage) = workspace();
+        let notebook = create_notebook(&storage, "工作").expect("notebook");
+        let section = create_section(&storage, &notebook.rel_path, "项目").expect("section");
+        let page = create_page(&storage, &section.rel_path, Some("导出页")).expect("page");
+        let assets = storage.root().join(".sujian/assets").join(&page.id);
+        std::fs::create_dir_all(&assets).expect("asset dir");
+        std::fs::write(assets.join("图.png"), b"png").expect("asset");
+        save_page(
+            &storage,
+            &page.rel_path,
+            &format!("正文\n\n![图](.sujian/assets/{}/图.png)\n", page.id),
+        )
+        .expect("save");
+
+        let out = temp.path().join("导出");
+        std::fs::create_dir(&out).expect("out dir");
+        let written =
+            export_page(&storage, &page.rel_path, out.to_str().expect("utf8")).expect("export");
+        assert_eq!(written.len(), 2);
+
+        let markdown = std::fs::read_to_string(out.join("导出页.md")).expect("read markdown");
+        assert!(markdown.contains(&format!("assets/{}/图.png", page.id)));
+        assert!(!markdown.contains(".sujian/assets/"));
+        assert!(out.join("assets").join(&page.id).join("图.png").is_file());
+
+        // Exporting the same page again keeps the existing files intact.
+        let written =
+            export_page(&storage, &page.rel_path, out.to_str().expect("utf8")).expect("re-export");
+        assert_eq!(written.len(), 2);
+        assert!(out.join("导出页 (2).md").is_file());
+        assert!(out
+            .join("assets")
+            .join(&page.id)
+            .join("图 (2).png")
+            .is_file());
+    }
+}

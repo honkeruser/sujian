@@ -12,6 +12,26 @@ fn default_editor_font_size() -> u32 {
     16
 }
 
+fn default_reading_font() -> String {
+    "system".to_string()
+}
+
+fn default_editor_line_width() -> u32 {
+    760
+}
+
+fn default_editor_line_height() -> f32 {
+    1.75
+}
+
+fn default_ui_density() -> String {
+    "comfortable".to_string()
+}
+
+fn default_corner_radius() -> u32 {
+    12
+}
+
 fn default_auto_save_delay_ms() -> u64 {
     800
 }
@@ -23,6 +43,18 @@ pub struct WorkspaceSettings {
     pub theme: String,
     #[serde(default = "default_editor_font_size")]
     pub editor_font_size: u32,
+    #[serde(default)]
+    pub accent_color: String,
+    #[serde(default = "default_reading_font")]
+    pub reading_font: String,
+    #[serde(default = "default_editor_line_width")]
+    pub editor_line_width: u32,
+    #[serde(default = "default_editor_line_height")]
+    pub editor_line_height: f32,
+    #[serde(default = "default_ui_density")]
+    pub ui_density: String,
+    #[serde(default = "default_corner_radius")]
+    pub corner_radius: u32,
     #[serde(default = "default_auto_save_delay_ms")]
     pub auto_save_delay_ms: u64,
     #[serde(default)]
@@ -31,6 +63,12 @@ pub struct WorkspaceSettings {
     pub last_open_page: Option<String>,
     #[serde(default)]
     pub expanded_paths: Vec<String>,
+    #[serde(default)]
+    pub selected_path: Option<String>,
+    #[serde(default)]
+    pub sidebar_width: Option<u32>,
+    #[serde(default)]
+    pub inspector_width: Option<u32>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -40,10 +78,19 @@ impl Default for WorkspaceSettings {
         Self {
             theme: default_theme(),
             editor_font_size: default_editor_font_size(),
+            accent_color: String::new(),
+            reading_font: default_reading_font(),
+            editor_line_width: default_editor_line_width(),
+            editor_line_height: default_editor_line_height(),
+            ui_density: default_ui_density(),
+            corner_radius: default_corner_radius(),
             auto_save_delay_ms: default_auto_save_delay_ms(),
             default_notebook_id: None,
             last_open_page: None,
             expanded_paths: Vec::new(),
+            selected_path: None,
+            sidebar_width: None,
+            inspector_width: None,
             extra: BTreeMap::new(),
         }
     }
@@ -70,6 +117,7 @@ pub struct WorkspaceInfo {
     pub name: String,
     pub id: String,
     pub created_at: String,
+    pub settings: WorkspaceSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,4 +142,201 @@ pub struct RecentWorkspaceView {
 pub struct AppStateView {
     pub recent_workspaces: Vec<RecentWorkspaceView>,
     pub last_workspace: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Notebook,
+    Section,
+    Page,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeRef {
+    pub rel_path: String,
+    pub name: String,
+    pub kind: NodeKind,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageMeta {
+    pub id: String,
+    pub title: String,
+    pub rel_path: String,
+    pub notebook: String,
+    pub section: String,
+    pub created: String,
+    pub updated: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageContent {
+    pub meta: PageMeta,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashEntry {
+    pub id: String,
+    pub kind: NodeKind,
+    pub title: String,
+    pub original_rel_path: String,
+    pub deleted_at: String,
+    pub broken: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub version_id: String,
+    pub created_at: String,
+    pub size_bytes: u64,
+    pub word_count: u64,
+    pub char_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPreview {
+    pub version_id: String,
+    pub created_at: String,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub id: String,
+    pub rel_path: String,
+    pub title: String,
+    pub excerpt: String,
+    pub updated: String,
+    pub score: f64,
+    pub notebook_rel_path: String,
+    pub section_rel_path: String,
+    pub title_hit: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub hits: Vec<SearchHit>,
+    pub total: u64,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStatusView {
+    pub state: String,
+    pub done: u32,
+    pub total: u32,
+    pub page_count: u32,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MindmapFile {
+    pub file: String,
+    pub title: String,
+    pub data: serde_json::Value,
+    pub updated: Option<String>,
+    pub mtime_ms: u64,
+    pub node_count: u32,
+    pub thumbnail_svg: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MindmapSaved {
+    pub file: String,
+    pub title: String,
+    pub updated: String,
+    pub mtime_ms: u64,
+    pub node_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawFile {
+    pub file: String,
+    pub title: String,
+    pub scene: serde_json::Value,
+    pub updated: Option<String>,
+    pub mtime_ms: u64,
+    pub element_count: u32,
+    pub thumbnail_svg: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawSaved {
+    pub file: String,
+    pub title: String,
+    pub updated: String,
+    pub mtime_ms: u64,
+    pub element_count: u32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkspaceSettingsPatch {
+    pub theme: Option<String>,
+    pub editor_font_size: Option<u32>,
+    pub accent_color: Option<String>,
+    pub reading_font: Option<String>,
+    pub editor_line_width: Option<u32>,
+    pub editor_line_height: Option<f32>,
+    pub ui_density: Option<String>,
+    pub corner_radius: Option<u32>,
+    pub auto_save_delay_ms: Option<u64>,
+    pub default_notebook_id: Option<String>,
+    pub last_open_page: Option<String>,
+    pub expanded_paths: Option<Vec<String>>,
+    pub selected_path: Option<String>,
+    pub sidebar_width: Option<u32>,
+    pub inspector_width: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageNode {
+    pub id: String,
+    pub title: String,
+    pub rel_path: String,
+    pub created: String,
+    pub updated: String,
+    pub broken: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionNode {
+    pub id: String,
+    pub name: String,
+    pub rel_path: String,
+    pub order: i64,
+    pub broken: bool,
+    pub pages: Vec<PageNode>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotebookNode {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub rel_path: String,
+    pub order: i64,
+    pub broken: bool,
+    pub sections: Vec<SectionNode>,
 }

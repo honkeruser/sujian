@@ -2,63 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: light;
-  --bg: #f5f2ea;
-  --surface: #fffdf8;
-  --border: #e3dccd;
-  --text-1: #24211c;
-  --text-2: #6b655a;
-  --text-3: #9a9284;
-  --accent: #a6402f;
-  --accent-strong: #8a3324;
-  --hover: rgba(36, 33, 28, 0.05);
-  --selected: rgba(166, 64, 47, 0.1);
-  --overlay: rgba(36, 33, 28, 0.32);
-  --shadow-dialog: 0 24px 70px -40px rgba(36, 33, 28, 0.55);
-  --shadow-menu: 0 18px 40px -24px rgba(36, 33, 28, 0.4);
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #1b1a18;
-  --surface: #232220;
-  --border: #38342e;
-  --text-1: #ebe6dc;
-  --text-2: #b2aa9c;
-  --text-3: #827a6d;
-  --accent: #d0705c;
-  --accent-strong: #e0806a;
-  --hover: rgba(235, 230, 220, 0.06);
-  --selected: rgba(208, 112, 92, 0.16);
-  --overlay: rgba(0, 0, 0, 0.55);
-  --shadow-dialog: 0 24px 80px -32px rgba(0, 0, 0, 0.8);
-  --shadow-menu: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] {
-    color-scheme: dark;
-    --bg: #1b1a18;
-    --surface: #232220;
-    --border: #38342e;
-    --text-1: #ebe6dc;
-    --text-2: #b2aa9c;
-    --text-3: #827a6d;
-    --accent: #d0705c;
-    --accent-strong: #e0806a;
-    --hover: rgba(235, 230, 220, 0.06);
-    --selected: rgba(208, 112, 92, 0.16);
-    --overlay: rgba(0, 0, 0, 0.55);
-    --shadow-dialog: 0 24px 80px -32px rgba(0, 0, 0, 0.8);
-    --shadow-menu: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
-  }
-}
-
 html,
 body,
 #root {
@@ -74,7 +17,8 @@ body {
   overflow: hidden;
   background-color: var(--bg);
   color: var(--text-1);
-  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  font-family: var(--font-ui);
+  font-size: var(--ui-font-size);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -85,13 +29,20 @@ textarea {
   font: inherit;
 }
 
+/* Lucide icons share one optical weight across the app. */
+.lucide {
+  flex-shrink: 0;
+  stroke-width: 1.75;
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--text-3);
 }
 
 ::selection {
-  background-color: var(--selected);
+  background-color: var(--selection-bg);
+  color: var(--selection-fg);
 }
 
 :focus-visible {
@@ -102,6 +53,51 @@ textarea::placeholder {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+
+/* 统一交互：150ms ease-out；按下位移 1px；禁用态明显降低存在感。 */
+button,
+[role="button"],
+a,
+select,
+input[type="checkbox"],
+input[type="range"],
+input[type="color"] {
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out),
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+button:active:not(:disabled),
+[role="button"]:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+button[aria-busy="true"],
+.sujian-is-loading {
+  cursor: progress;
+  opacity: 0.62;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -116,4 +112,1673 @@ textarea::placeholder {
 ::-webkit-scrollbar-thumb {
   background-color: var(--border);
   border-radius: 999px;
+}
+
+/* Editor surface */
+.sujian-editor {
+  color: var(--text-1);
+  font-family: var(--font-reading);
+  font-size: var(--editor-font-size);
+  line-height: var(--editor-line-height);
+  margin-inline: auto;
+  max-width: var(--line-width);
+  width: 100%;
+}
+
+.sujian-editor .ProseMirror {
+  min-height: 46vh;
+  outline: none;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  caret-color: var(--accent);
+}
+
+.sujian-editor .ProseMirror > * + * {
+  margin-top: 0.7em;
+}
+
+.sujian-editor .ProseMirror > p + p {
+  margin-top: 0.6em;
+}
+
+.sujian-editor .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.sujian-editor p {
+  margin: 0;
+}
+
+.sujian-editor h1,
+.sujian-editor h2,
+.sujian-editor h3,
+.sujian-editor h4,
+.sujian-editor h5,
+.sujian-editor h6 {
+  color: var(--text-1);
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 1.45em 0 0.5em;
+}
+
+.sujian-editor h1 {
+  font-size: 1.7em;
+  letter-spacing: -0.022em;
+  margin-top: 1.1em;
+}
+
+.sujian-editor h2 {
+  font-size: 1.38em;
+  letter-spacing: -0.014em;
+}
+
+.sujian-editor h3 {
+  font-size: 1.18em;
+}
+
+.sujian-editor h4 {
+  font-size: 1.05em;
+}
+
+.sujian-editor h5,
+.sujian-editor h6 {
+  font-size: 1em;
+  color: var(--text-2);
+}
+
+.sujian-editor ul,
+.sujian-editor ol {
+  margin: 0.35em 0 0.75em;
+  padding-left: 1.5em;
+}
+
+.sujian-editor ul {
+  list-style: disc;
+}
+
+.sujian-editor ol {
+  list-style: decimal;
+}
+
+.sujian-editor li {
+  margin: 0.16em 0;
+  padding-left: 0.18em;
+}
+
+.sujian-editor li > p {
+  margin: 0;
+}
+
+.sujian-editor li::marker {
+  color: var(--text-3);
+}
+
+/* 嵌套列表的层级引导线，缩进时能看清层级。 */
+.sujian-editor li > ul,
+.sujian-editor li > ol {
+  border-left: 1px solid var(--border);
+  margin: 0.2em 0 0.2em 0.15em;
+  padding-left: 1.15em;
+}
+
+.sujian-editor blockquote {
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-2);
+  margin: 0.9em 0;
+  padding: 0.55em 0.95em;
+}
+
+.sujian-editor blockquote p {
+  margin: 0.25em 0;
+}
+
+.sujian-editor a {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+.sujian-editor a:hover {
+  text-decoration: underline;
+}
+
+.sujian-editor code {
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.1em 0.32em;
+}
+
+.sujian-editor pre {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  line-height: 1.65;
+  margin: 0;
+  overflow-x: auto;
+  padding: 14px 16px;
+  tab-size: 2;
+}
+
+.sujian-editor pre code {
+  background: transparent;
+  border-radius: 0;
+  font-size: inherit;
+  padding: 0;
+}
+
+.sujian-editor hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.6em 0;
+}
+
+.sujian-editor hr.ProseMirror-selectednode {
+  border-top-color: var(--accent);
+}
+
+.sujian-editor img {
+  border-radius: var(--radius-md);
+  display: inline-block;
+  height: auto;
+  margin: 0.2em 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.sujian-editor img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sujian-editor img.is-missing {
+  background: var(--hover);
+  border: 1px dashed var(--border);
+  min-height: 80px;
+  min-width: 120px;
+}
+
+.sujian-editor table {
+  border-collapse: collapse;
+  margin: 1em 0;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.sujian-editor th,
+.sujian-editor td {
+  border: 1px solid var(--border);
+  min-width: 60px;
+  padding: 6px 9px;
+  position: relative;
+  vertical-align: top;
+}
+
+.sujian-editor th {
+  background: var(--surface-3);
+  font-weight: 600;
+  text-align: left;
+}
+
+.sujian-editor tbody tr:nth-child(even) td {
+  background: var(--surface-2);
+}
+
+.sujian-editor tbody tr:hover td {
+  background: var(--hover);
+}
+
+.sujian-editor .selectedCell::after {
+  background: var(--selected);
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.sujian-editor .column-resize-handle {
+  background-color: var(--accent);
+  bottom: -2px;
+  pointer-events: none;
+  position: absolute;
+  right: -2px;
+  top: 0;
+  width: 4px;
+}
+
+.sujian-editor p.is-editor-empty:first-child::before {
+  color: var(--text-3);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.sujian-editor .ProseMirror-gapcursor::after {
+  border-top-color: var(--text-1);
+}
+
+/* Task list */
+.sujian-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.2em;
+}
+
+.sujian-editor ul[data-type="taskList"] li {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.5em;
+}
+
+.sujian-editor ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.28em;
+  user-select: none;
+}
+
+.sujian-editor ul[data-type="taskList"] li > label input {
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 14px;
+  margin: 0;
+  width: 14px;
+}
+
+.sujian-editor ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sujian-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+/* Highlight colors */
+.sujian-highlight {
+  border-radius: var(--radius-sm);
+  padding: 0.06em 0.12em;
+}
+
+.sujian-highlight[data-color="yellow"] {
+  background: var(--hl-yellow-bg);
+  color: var(--hl-yellow-fg);
+}
+
+.sujian-highlight[data-color="red"] {
+  background: var(--hl-red-bg);
+  color: var(--hl-red-fg);
+}
+
+.sujian-highlight[data-color="green"] {
+  background: var(--hl-green-bg);
+  color: var(--hl-green-fg);
+}
+
+.sujian-highlight[data-color="blue"] {
+  background: var(--hl-blue-bg);
+  color: var(--hl-blue-fg);
+}
+
+.sujian-highlight[data-color="purple"] {
+  background: var(--hl-purple-bg);
+  color: var(--hl-purple-fg);
+}
+
+.sujian-highlight[data-color="pink"] {
+  background: var(--hl-pink-bg);
+  color: var(--hl-pink-fg);
+}
+
+.sujian-highlight[data-color="orange"] {
+  background: var(--hl-orange-bg);
+  color: var(--hl-orange-fg);
+}
+
+.sujian-highlight[data-color="gray"] {
+  background: var(--hl-gray-bg);
+  color: var(--hl-gray-fg);
+}
+
+.sujian-color-yellow {
+  background: var(--hl-yellow-bg);
+}
+
+.sujian-color-red {
+  background: var(--hl-red-bg);
+}
+
+.sujian-color-green {
+  background: var(--hl-green-bg);
+}
+
+.sujian-color-blue {
+  background: var(--hl-blue-bg);
+}
+
+.sujian-color-purple {
+  background: var(--hl-purple-bg);
+}
+
+.sujian-color-pink {
+  background: var(--hl-pink-bg);
+}
+
+.sujian-color-orange {
+  background: var(--hl-orange-bg);
+}
+
+.sujian-color-gray {
+  background: var(--hl-gray-bg);
+}
+
+/* Code block node view */
+.sujian-codeblock {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin: 0.8em 0;
+  overflow: hidden;
+}
+
+.sujian-codeblock-header {
+  align-items: center;
+  background: var(--surface-3);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  justify-content: space-between;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+}
+
+.sujian-codeblock-header::before {
+  content: attr(data-label);
+}
+
+.sujian-codeblock-language {
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  outline: none;
+  text-transform: lowercase;
+}
+
+.sujian-codeblock pre {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+
+/* Draw card */
+.sujian-draw-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin: 1em 0;
+  position: relative;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+  user-select: none;
+}
+
+.sujian-draw-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  box-shadow: var(--shadow-md);
+}
+
+.sujian-draw-card.ProseMirror-selectednode {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+.sujian-draw-card-inner {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  min-height: 118px;
+  padding: 10px 12px;
+}
+
+.sujian-draw-thumb {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex: 0 0 auto;
+  height: 96px;
+  justify-content: center;
+  overflow: hidden;
+  width: 196px;
+}
+
+.sujian-draw-thumb img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.sujian-draw-thumb-placeholder {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sujian-draw-body {
+  flex: 1;
+  min-width: 0;
+  padding-right: 54px;
+}
+
+.sujian-draw-title {
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sujian-draw-meta {
+  color: var(--text-3);
+  font-size: 11px;
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sujian-draw-status-row {
+  align-items: center;
+  color: var(--text-2);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sujian-draw-status-row[hidden] {
+  display: none;
+}
+
+.sujian-draw-card[data-state="missing"] .sujian-draw-status,
+.sujian-draw-card[data-state="error"] .sujian-draw-status {
+  color: var(--danger);
+}
+
+.sujian-draw-status-action {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.sujian-draw-status-action:hover {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+.sujian-draw-status-action[hidden] {
+  display: none;
+}
+
+.sujian-draw-actions {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+.sujian-draw-card:hover .sujian-draw-actions,
+.sujian-draw-card:focus-within .sujian-draw-actions {
+  opacity: 1;
+}
+
+.sujian-draw-actions button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.sujian-draw-actions button:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-draw-menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  min-width: 156px;
+  padding: 5px;
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  z-index: 6;
+}
+
+.sujian-draw-menu[hidden] {
+  display: none;
+}
+
+.sujian-draw-menu button {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.sujian-draw-menu button:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-draw-menu button[data-action="delete"] {
+  color: var(--danger);
+}
+
+/* Full-screen draw editor */
+.sujian-draw-overlay {
+  background: var(--bg);
+  color: var(--text-1);
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  position: fixed;
+  z-index: 60;
+}
+
+.sujian-draw-toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+}
+
+.sujian-draw-toolbar-top {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.sujian-draw-back {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 12px;
+  gap: 6px;
+  padding: 5px 8px;
+}
+
+.sujian-draw-back:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-draw-title-wrap {
+  align-items: center;
+  color: var(--text-3);
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sujian-draw-title-wrap input {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  flex: 1;
+  font-size: 15px;
+  font-weight: 650;
+  max-width: 440px;
+  min-width: 0;
+  outline: none;
+  padding: 4px 6px;
+}
+
+.sujian-draw-title-wrap input:hover {
+  border-color: var(--border);
+}
+
+.sujian-draw-title-wrap input:focus {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+
+.sujian-draw-status-text {
+  color: var(--text-3);
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+
+.sujian-draw-status-text[data-status="dirty"],
+.sujian-draw-status-text[data-status="saving"] {
+  color: var(--accent);
+}
+
+.sujian-draw-status-text[data-status="error"] {
+  color: var(--danger);
+}
+
+.sujian-draw-toolbar-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sujian-draw-tool {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  gap: 5px;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+
+.sujian-draw-tool:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-draw-tool:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.sujian-draw-stage {
+  background: var(--bg);
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.sujian-draw-canvas {
+  inset: 0;
+  position: absolute;
+}
+
+.sujian-draw-canvas > *,
+.sujian-draw-canvas .excalidraw {
+  height: 100%;
+  width: 100%;
+}
+
+.sujian-draw-loading {
+  align-items: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  color: var(--text-3);
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  inset: 0;
+  justify-content: center;
+  position: absolute;
+  z-index: 3;
+}
+
+.sujian-draw-spin {
+  animation: sujian-draw-spin 1s linear infinite;
+}
+
+@keyframes sujian-draw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sujian-draw-error {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  color: var(--text-2);
+  display: flex;
+  font-size: 12px;
+  gap: 12px;
+  left: 50%;
+  padding: 10px 14px;
+  position: absolute;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 4;
+}
+
+.sujian-draw-error button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.sujian-draw-hint {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 6px 12px;
+  text-align: center;
+}
+
+/* Draw template dialog */
+.sujian-draw-template-backdrop {
+  align-items: center;
+  background: var(--overlay);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: absolute;
+  z-index: 45;
+}
+
+.sujian-draw-template-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-menu);
+  max-width: 620px;
+  padding: 20px;
+  width: 100%;
+}
+
+.sujian-draw-template-title {
+  color: var(--text-1);
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.sujian-draw-template-desc {
+  color: var(--text-3);
+  font-size: 12px;
+  margin: 6px 0 16px;
+}
+
+.sujian-draw-template-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sujian-draw-template-card {
+  align-items: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  text-align: left;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    background var(--motion-fast) var(--ease-out);
+}
+
+.sujian-draw-template-card:hover {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+.sujian-draw-template-card:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.sujian-draw-template-icon {
+  color: var(--accent);
+  display: flex;
+}
+
+.sujian-draw-template-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sujian-draw-template-note {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.sujian-draw-template-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.sujian-draw-template-cancel {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
+.sujian-draw-template-cancel:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+@media (max-width: 720px) {
+  .sujian-draw-thumb {
+    height: 76px;
+    width: 128px;
+  }
+
+  .sujian-draw-body {
+    padding-right: 0;
+  }
+
+  .sujian-draw-actions {
+    opacity: 1;
+    position: static;
+    margin: 0 12px 10px;
+  }
+
+  .sujian-draw-template-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mindmap card */
+.sujian-mindmap-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin: 1em 0;
+  position: relative;
+  transition:
+    border-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out);
+  user-select: none;
+}
+
+.sujian-mindmap-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  box-shadow: var(--shadow-md);
+}
+
+.sujian-mindmap-card.ProseMirror-selectednode {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+.sujian-mindmap-card-inner {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  min-height: 118px;
+  padding: 10px 12px;
+}
+
+.sujian-mindmap-thumb {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex: 0 0 auto;
+  height: 96px;
+  justify-content: center;
+  overflow: hidden;
+  width: 196px;
+}
+
+.sujian-mindmap-thumb img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.sujian-mindmap-thumb-placeholder {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sujian-mindmap-body {
+  flex: 1;
+  min-width: 0;
+  padding-right: 54px;
+}
+
+.sujian-mindmap-title {
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sujian-mindmap-meta {
+  color: var(--text-3);
+  font-size: 11px;
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sujian-mindmap-status-row {
+  align-items: center;
+  color: var(--text-2);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sujian-mindmap-status-row[hidden] {
+  display: none;
+}
+
+.sujian-mindmap-card[data-state="missing"] .sujian-mindmap-status,
+.sujian-mindmap-card[data-state="error"] .sujian-mindmap-status {
+  color: var(--danger);
+}
+
+.sujian-mindmap-status-action {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.sujian-mindmap-status-action:hover {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+.sujian-mindmap-status-action[hidden] {
+  display: none;
+}
+
+.sujian-mindmap-actions {
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+.sujian-mindmap-card:hover .sujian-mindmap-actions,
+.sujian-mindmap-card:focus-within .sujian-mindmap-actions {
+  opacity: 1;
+}
+
+.sujian-mindmap-actions button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.sujian-mindmap-actions button:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-mindmap-menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  min-width: 156px;
+  padding: 5px;
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  z-index: 6;
+}
+
+.sujian-mindmap-menu[hidden] {
+  display: none;
+}
+
+.sujian-mindmap-menu button {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.sujian-mindmap-menu button:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-mindmap-menu button[data-action="delete"] {
+  color: var(--danger);
+}
+
+/* Full-screen mindmap editor */
+.sujian-mindmap-overlay {
+  background: var(--bg);
+  color: var(--text-1);
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  position: fixed;
+  z-index: 50;
+}
+
+.sujian-mindmap-toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+}
+
+.sujian-mindmap-toolbar-top {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.sujian-mindmap-back {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 12px;
+  gap: 6px;
+  padding: 5px 8px;
+}
+
+.sujian-mindmap-back:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-mindmap-title-wrap {
+  align-items: center;
+  color: var(--text-3);
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sujian-mindmap-title-wrap input {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  flex: 1;
+  font-size: 15px;
+  font-weight: 650;
+  max-width: 440px;
+  min-width: 0;
+  outline: none;
+  padding: 4px 6px;
+}
+
+.sujian-mindmap-title-wrap input:hover {
+  border-color: var(--border);
+}
+
+.sujian-mindmap-title-wrap input:focus {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+
+.sujian-mindmap-status-text {
+  color: var(--text-3);
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+
+.sujian-mindmap-status-text[data-status="dirty"],
+.sujian-mindmap-status-text[data-status="saving"] {
+  color: var(--accent);
+}
+
+.sujian-mindmap-status-text[data-status="error"] {
+  color: var(--danger);
+}
+
+.sujian-mindmap-toolbar-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sujian-mindmap-group {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+}
+
+.sujian-mindmap-tool {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  gap: 5px;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+
+.sujian-mindmap-tool:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-mindmap-tool:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.sujian-mindmap-style-wrap {
+  display: flex;
+  position: relative;
+}
+
+.sujian-mindmap-style-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  padding: 10px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 220px;
+  z-index: 12;
+}
+
+.sujian-mindmap-style-label {
+  color: var(--text-3);
+  display: block;
+  font-size: 11px;
+  margin: 0 0 6px;
+}
+
+.sujian-mindmap-style-label + .sujian-mindmap-style-label {
+  margin-top: 10px;
+}
+
+.sujian-mindmap-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.sujian-mindmap-swatch {
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+  height: 22px;
+  padding: 0;
+  width: 22px;
+}
+
+.sujian-mindmap-swatch.is-active {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+
+.sujian-mindmap-swatch-default {
+  background: var(--surface);
+  border-style: dashed;
+  position: relative;
+}
+
+.sujian-mindmap-swatch-default::after {
+  border-top: 1px solid var(--text-3);
+  content: "";
+  left: 3px;
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: rotate(-45deg);
+}
+
+.sujian-mindmap-select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: 12px;
+  padding: 4px 6px;
+  width: 100%;
+}
+
+.sujian-mindmap-canvas {
+  background: var(--bg);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.sujian-mindmap-mount {
+  inset: 0;
+  position: absolute;
+}
+
+.sujian-mindmap-mount > *,
+.sujian-mindmap-mount .map-container {
+  height: 100%;
+  width: 100%;
+}
+
+.sujian-mindmap-loading {
+  align-items: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  color: var(--text-3);
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  inset: 0;
+  justify-content: center;
+  position: absolute;
+  z-index: 3;
+}
+
+.sujian-mindmap-spin {
+  animation: sujian-mindmap-spin 1s linear infinite;
+}
+
+@keyframes sujian-mindmap-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sujian-mindmap-banner {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  color: var(--text-2);
+  font-size: 12px;
+  left: 50%;
+  max-width: min(560px, 90%);
+  padding: 8px 12px;
+  position: absolute;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 4;
+}
+
+.sujian-mindmap-hint {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 6px 12px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .sujian-mindmap-thumb {
+    height: 76px;
+    width: 128px;
+  }
+
+  .sujian-mindmap-body {
+    padding-right: 0;
+  }
+
+  .sujian-mindmap-actions {
+    opacity: 1;
+    position: static;
+    margin: 0 12px 10px;
+  }
+}
+
+/* Highlight.js tokens */
+.hljs-comment,
+.hljs-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-attr,
+.hljs-template-tag {
+  color: var(--code-string);
+}
+
+.hljs-number,
+.hljs-built_in {
+  color: var(--code-number);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-function {
+  color: var(--code-title);
+}
+
+.hljs-variable,
+.hljs-params,
+.hljs-property {
+  color: var(--code-variable);
+}
+
+/* Source mode */
+.sujian-source {
+  min-height: 46vh;
+}
+
+.sujian-source .cm-editor {
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: calc(var(--editor-font-size) * 0.84);
+  min-height: 46vh;
+  outline: none;
+}
+
+.sujian-source .cm-scroller {
+  line-height: 1.7;
+  overflow: auto;
+}
+
+.sujian-source .cm-content {
+  padding: 8px 0;
+}
+
+.sujian-source .cm-gutters {
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  color: var(--text-3);
+}
+
+.sujian-source .cm-activeLine,
+.sujian-source .cm-activeLineGutter {
+  background: var(--hover);
+}
+
+.sujian-source .cm-selectionBackground,
+.sujian-source .cm-focused .cm-selectionBackground {
+  background: var(--selected) !important;
+}
+
+.sujian-source .cm-cursor {
+  border-left-color: var(--accent);
+}
+
+/* tippy bubble menu shell */
+.tippy-box {
+  background: transparent;
+}
+
+.tippy-content {
+  padding: 0;
+}
+
+.tippy-arrow {
+  color: var(--surface);
+}
+
+/* History diff and read-only preview */
+.diff-added {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.diff-removed {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.diff-empty {
+  background: var(--hover);
+}
+
+.history-preview {
+  color: var(--text-1);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.history-preview > :first-child {
+  margin-top: 0;
+}
+
+.history-preview > :last-child {
+  margin-bottom: 0;
+}
+
+/* Search and quick switch highlights */
+.sujian-hit-mark {
+  background: var(--selected);
+  border-radius: var(--radius-sm);
+  color: var(--accent-strong);
+  padding: 0 2px;
+}
+
+.sujian-search-hit {
+  background: var(--selected);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.sujian-title-hit {
+  animation: sujian-title-hit 2s ease-out;
+  border-radius: var(--radius-md);
+}
+
+@keyframes sujian-title-hit {
+  0% {
+    background: var(--selected);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+.sujian-editor h1,
+.sujian-editor h2,
+.sujian-editor h3,
+.sujian-editor h4 {
+  scroll-margin-top: 24px;
+}
+
+/* Page width follows the appearance panel. */
+.sujian-page {
+  max-width: var(--content-width);
+}
+
+/* Appearance panel */
+.settings-section-title {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.settings-choice {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+}
+
+.settings-choice:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.settings-choice-active,
+.settings-choice-active:hover {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.settings-row {
+  display: block;
+}
+
+.settings-select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: 12px;
+  height: var(--control-h);
+  padding: 0 8px;
+}
+
+.settings-select:hover {
+  border-color: var(--border-strong);
+}
+
+.settings-range {
+  accent-color: var(--accent);
+  cursor: pointer;
+  height: 18px;
+}
+
+.settings-color {
+  border-radius: var(--radius-sm);
+  height: 18px;
+  width: 18px;
+}
+
+.settings-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.settings-color::-webkit-color-swatch {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.settings-preview-title {
+  color: var(--text-1);
+  font-family: var(--font-reading);
+  font-size: calc(var(--editor-font-size) * 1.15);
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.settings-preview-body {
+  color: var(--text-2);
+  font-family: var(--font-reading);
+  font-size: var(--editor-font-size);
+  line-height: var(--editor-line-height);
+  margin: 0.2em 0 0;
+}
+
+.settings-preview-quote {
+  border-left: 2px solid var(--accent);
+  color: var(--text-3);
+  font-family: var(--font-reading);
+  font-size: calc(var(--editor-font-size) * 0.9);
+  line-height: var(--editor-line-height);
+  margin: 0.55em 0 0;
+  padding-left: 0.65em;
+}
+
+/* Empty states use one line-drawn illustration family. */
+.sujian-empty-art {
+  color: var(--text-3);
+}
+
+.sujian-empty-art .sujian-empty-accent {
+  color: var(--accent);
+  stroke: var(--accent);
 }

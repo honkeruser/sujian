@@ -1,21 +1,6 @@
 import { errorMessage } from "../locales/zh-CN";
-import type {
-  AppError,
-  StorageErrorCode,
-  StorageErrorPayload,
-} from "./ipc/types";
-
-function isStorageError(value: unknown): value is StorageErrorPayload {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.code === "string" &&
-    typeof candidate.message === "string" &&
-    (candidate.path === null || typeof candidate.path === "string")
-  );
-}
+import type { AppError, StorageErrorCode } from "./ipc/types";
+import { isStorageError } from "./storage";
 
 export function toAppError(error: unknown): AppError {
   if (isStorageError(error)) {

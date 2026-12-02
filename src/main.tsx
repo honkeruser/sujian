@@ -1,10 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { applyTheme } from "./app/theme";
+import { applyAppearance, loadCachedAppearance } from "./app/appearance";
+import "./styles/tokens.css";
 import "./styles/globals.css";
 
-applyTheme("system");
+applyAppearance(loadCachedAppearance());
 
 const container = document.getElementById("root");
 if (!container) {

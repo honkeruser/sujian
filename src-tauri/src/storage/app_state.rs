@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::fsx::atomic;
 use crate::model::{AppStateView, RecentWorkspace, RecentWorkspaceView};
 
-use super::error::StorageError;
+use super::error::{ErrorCode, StorageError};
+use super::Storage;
 
 const STATE_SCHEMA_VERSION: u32 = 1;
 const MAX_RECENT: usize = 5;
@@ -37,6 +38,7 @@ pub struct AppState {
 pub struct AppStateInner {
     pub config_dir: PathBuf,
     data: Mutex<StateFile>,
+    current: Mutex<Option<Arc<Storage>>>,
 }
 
 impl AppState {
@@ -48,6 +50,7 @@ impl AppState {
             inner: Arc::new(AppStateInner {
                 config_dir,
                 data: Mutex::new(data),
+                current: Mutex::new(None),
             }),
         })
     }
@@ -55,6 +58,24 @@ impl AppState {
     pub fn shared(&self) -> Arc<AppStateInner> {
         Arc::clone(&self.inner)
     }
+}
+
+/// Remembers the workspace that the storage commands should operate on.
+pub fn set_current(inner: &AppStateInner, storage: Arc<Storage>) {
+    let mut slot = inner
+        .current
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = Some(storage);
+}
+
+pub fn current(inner: &AppStateInner) -> Result<Arc<Storage>, StorageError> {
+    let slot = inner
+        .current
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    slot.clone()
+        .ok_or_else(|| StorageError::new(ErrorCode::NotFound, "no workspace is open"))
 }
 
 fn load_state(config_dir: &Path) -> StateFile {
