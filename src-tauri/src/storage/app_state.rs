@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
 use crate::fsx::atomic;
-use crate::model::{AppStateView, RecentWorkspace, RecentWorkspaceView};
+use crate::model::{AppSettingsView, AppStateView, RecentWorkspace, RecentWorkspaceView};
 
 use super::error::{ErrorCode, StorageError};
 use super::Storage;
@@ -19,6 +19,8 @@ struct StateFile {
     schema_version: u32,
     recent_workspaces: Vec<RecentWorkspace>,
     last_workspace: Option<String>,
+    #[serde(default)]
+    minimize_to_tray: bool,
 }
 
 impl Default for StateFile {
@@ -27,6 +29,7 @@ impl Default for StateFile {
             schema_version: STATE_SCHEMA_VERSION,
             recent_workspaces: Vec::new(),
             last_workspace: None,
+            minimize_to_tray: false,
         }
     }
 }
@@ -188,6 +191,27 @@ pub fn view(inner: &AppStateInner) -> Result<AppStateView, StorageError> {
     Ok(AppStateView {
         recent_workspaces: recent,
         last_workspace: state.last_workspace.clone(),
+    })
+}
+
+pub fn app_settings(inner: &AppStateInner) -> Result<AppSettingsView, StorageError> {
+    let state = lock_state(inner)?;
+    Ok(AppSettingsView {
+        minimize_to_tray: state.minimize_to_tray,
+    })
+}
+
+pub fn update_app_settings(
+    inner: &AppStateInner,
+    minimize_to_tray: Option<bool>,
+) -> Result<AppSettingsView, StorageError> {
+    let mut state = lock_state(inner)?;
+    if let Some(value) = minimize_to_tray {
+        state.minimize_to_tray = value;
+    }
+    save_state(inner, &state)?;
+    Ok(AppSettingsView {
+        minimize_to_tray: state.minimize_to_tray,
     })
 }
 

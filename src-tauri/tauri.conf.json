@@ -17,7 +17,7 @@
         "width": 1280,
         "height": 820,
         "minWidth": 960,
-        "minHeight": 600,
+        "minHeight": 640,
         "center": true,
         "resizable": true
       }
@@ -30,12 +30,37 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "素笺",
+    "copyright": "Copyright © 2026 Sujian contributors",
+    "shortDescription": "本地优先的 Markdown 笔记",
+    "longDescription": "素笺是一款本地优先的 Markdown 笔记应用。一个文件夹就是一座自己的书房，文字始终留在你的硬盘里。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": false
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "startMenuFolder": "素笺"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": "",
+      "dialog": false
+    }
   }
 }

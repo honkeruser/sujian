@@ -325,6 +325,11 @@ function createTokenizer(): MarkdownIt {
   return md;
 }
 
+/** Creates the same Markdown dialect used by the editor, for exporters. */
+export function createMarkdownTokenizer(): MarkdownIt {
+  return createTokenizer();
+}
+
 function createTokenSpecs(): Record<string, ParseSpec> {
   return {
     blockquote: { block: "blockquote" },

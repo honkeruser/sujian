@@ -144,6 +144,25 @@ pub struct AppStateView {
     pub last_workspace: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettingsView {
+    pub minimize_to_tray: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub name: String,
+    pub identifier: String,
+    pub license: String,
+    pub workspace_path: Option<String>,
+    pub data_dir: Option<String>,
+    pub log_dir: Option<String>,
+    pub config_dir: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeKind {
