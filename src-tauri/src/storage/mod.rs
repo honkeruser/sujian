@@ -1,5 +1,6 @@
 pub mod app_state;
 pub mod assets;
+pub mod backup;
 pub mod error;
 pub mod export;
 pub mod frontmatter;

@@ -2,8 +2,10 @@ use tauri::Manager;
 
 mod commands;
 mod fsx;
+mod logging;
 mod model;
 mod storage;
+mod tray;
 
 use storage::app_state::AppState;
 
@@ -17,10 +19,21 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let state = AppState::init(config_dir)?;
+            let shared = state.shared();
+            logging::init(app.handle(), shared)?;
             app.manage(state);
+            if let Err(err) = tray::init(app.handle()) {
+                log::warn!("tray icon could not be initialized: {err}");
+            }
+            log::info!(
+                "Sujian {} started, config at {}",
+                app.package_info().version,
+                app.path().app_config_dir()?.display()
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -60,6 +73,18 @@ pub fn run() {
             commands::mindmap_duplicate,
             commands::draw_save,
             commands::draw_load,
+            commands::app_settings_get,
+            commands::app_settings_update,
+            commands::app_info,
+            commands::open_data_dir,
+            commands::open_log_dir,
+            commands::window_hide_to_tray,
+            commands::window_show,
+            commands::app_exit,
+            commands::backup_export,
+            commands::backup_restore,
+            commands::page_export_html,
+            commands::asset_svg_read,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Sujian");

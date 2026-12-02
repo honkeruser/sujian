@@ -8,6 +8,7 @@ import {
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useGlobalShortcuts } from "./app/shortcuts";
+import { useAppLifecycle } from "./app/use-app-lifecycle";
 import {
   applyAppearance,
   appearanceFromSettings,
@@ -25,13 +26,17 @@ import type { RevealRequest } from "./features/search/search-types";
 import { useIndexSync } from "./features/search/use-index-sync";
 import type { OutlineHeading } from "./features/outline/outline-model";
 import { Inspector, type InspectorTab } from "./features/shell/Inspector";
+import { NotebookRail } from "./features/shell/NotebookRail";
 import { PageView } from "./features/shell/PageView";
-import { Sidebar } from "./features/shell/Sidebar";
+import { PageList } from "./features/shell/PageList";
+import { SectionTabs } from "./features/shell/SectionTabs";
 import { TopBar } from "./features/shell/TopBar";
+import { resolveActiveLocation } from "./features/shell/navigation-model";
 import { TrashDialog } from "./features/trash/TrashDialog";
 import { WelcomeScreen } from "./features/workspace/WelcomeScreen";
 import { findCursor } from "./features/tree/tree-model";
 import { basename } from "./lib/format";
+import { registerFlushHandler } from "./lib/app-lifecycle";
 import * as storage from "./lib/storage";
 import type { SearchHit, WorkspaceInfo } from "./lib/storage";
 import { t } from "./locales/zh-CN";
@@ -44,6 +49,8 @@ export function App() {
   const screen = useWorkspaceStore((state) => state.screen);
   const workspace = useWorkspaceStore((state) => state.workspace);
   const init = useWorkspaceStore((state) => state.init);
+
+  useAppLifecycle();
 
   useEffect(() => {
     void init();
@@ -170,6 +177,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const expanded = useTreeStore((state) => state.expanded);
   const selectedPath = useTreeStore((state) => state.selectedPath);
   const currentPagePath = useTreeStore((state) => state.currentPagePath);
+  const activeNotebookPath = useTreeStore((state) => state.activeNotebookPath);
+  const activeSectionPath = useTreeStore((state) => state.activeSectionPath);
   const sidebarWidth = useTreeStore((state) => state.sidebarWidth);
   const inspectorWidth = useTreeStore((state) => state.inspectorWidth);
   const focusTitleToken = useTreeStore((state) => state.focusTitleToken);
@@ -179,8 +188,12 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const setSidebarWidth = useTreeStore((state) => state.setSidebarWidth);
   const setInspectorWidth = useTreeStore((state) => state.setInspectorWidth);
   const renamePageTitle = useTreeStore((state) => state.renamePageTitle);
-  const cancelEditing = useTreeStore((state) => state.cancelEditing);
+  const createPage = useTreeStore((state) => state.createPage);
+  const createPageForNotebook = useTreeStore(
+    (state) => state.createPageForNotebook,
+  );
   const select = useTreeStore((state) => state.select);
+  const openWorkspace = useWorkspaceStore((state) => state.openWorkspace);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -204,6 +217,14 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
 
   useWindowSizeMemory();
   useIndexSync();
+
+  useEffect(
+    () =>
+      registerFlushHandler(
+        () => pageFlushRef.current?.() ?? Promise.resolve(true),
+      ),
+    [],
+  );
 
   useEffect(() => {
     void load(workspace.settings);
@@ -277,9 +298,26 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     () => (currentPagePath ? findCursor(notebooks, currentPagePath) : null),
     [currentPagePath, notebooks],
   );
+  const activeLocation = useMemo(
+    () =>
+      resolveActiveLocation(notebooks, activeNotebookPath, activeSectionPath),
+    [activeNotebookPath, activeSectionPath, notebooks],
+  );
   const page = location?.page ?? null;
-  const notebookName = location?.notebook.name ?? null;
-  const sectionName = location?.section?.name ?? null;
+  const pageNotebookName = location?.notebook.name ?? null;
+  const pageSectionName = location?.section?.name ?? null;
+  const activeNotebookName = activeLocation.notebook?.name ?? null;
+  const activeSectionName = activeLocation.section?.name ?? null;
+
+  const handleNewPage = useCallback(() => {
+    if (activeLocation.section) {
+      void createPage(activeLocation.section.relPath);
+      return;
+    }
+    if (activeLocation.notebook) {
+      void createPageForNotebook(activeLocation.notebook.relPath);
+    }
+  }, [activeLocation, createPage, createPageForNotebook]);
 
   const toggleSidebar = useCallback(() => {
     if (focusMode) {
@@ -313,8 +351,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     setPaletteOpen(false);
     setSearchOpen(false);
     setSettingsOpen(false);
-    cancelEditing();
-  }, [cancelEditing]);
+  }, []);
 
   const handleToggleInspector = useCallback(() => {
     if (!inspectorOpen || focusMode) {
@@ -414,6 +451,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   }, []);
 
   useGlobalShortcuts({
+    onNewPage: handleNewPage,
     onToggleSidebar: toggleSidebar,
     onOpenSearch: openSearch,
     onOpenPalette: openPalette,
@@ -426,8 +464,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary">
       <TopBar
-        notebookName={notebookName}
-        sectionName={sectionName}
+        notebookName={activeNotebookName}
+        sectionName={activeSectionName}
         pageTitle={page?.title ?? null}
         canInsertMindmap={Boolean(page)}
         onInsertMindmap={handleInsertMindmap}
@@ -441,80 +479,97 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
       />
 
       <div className="flex min-h-0 flex-1">
-        <div
-          aria-hidden={!showSidebar}
-          className={
-            "flex h-full shrink-0 overflow-hidden transition-[width,opacity] duration-150 ease-out " +
-            (showSidebar ? "opacity-100" : "pointer-events-none opacity-0")
-          }
-          style={{ width: showSidebar ? sidebarWidth + 6 : 0 }}
-        >
-          <div className="flex h-full" style={{ width: sidebarWidth + 6 }}>
-            <Sidebar
-              workspaceName={workspace.name}
-              width={sidebarWidth}
-              onOpenSearch={openSearch}
-              onOpenPalette={openPalette}
-              onOpenSettings={openSettings}
-              onOpenTrash={() => setTrashOpen(true)}
-            />
-            <ResizeHandle
-              label={t("layout.sidebarResize")}
-              edge="left"
-              width={sidebarWidth}
-              onChange={setSidebarWidth}
-            />
-          </div>
-        </div>
-
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <PageView
-            page={page}
-            notebookName={notebookName}
-            sectionName={sectionName}
-            focusToken={focusTitleToken}
-            reloadToken={pageReloadToken}
-            registerFlush={registerPageFlush}
-            registerInsertMindmap={registerPageInsertMindmap}
-            registerInsertDraw={registerPageInsertDraw}
-            registerOutlineJump={registerOutlineJump}
-            revealRequest={revealRequest}
-            onOutlineChange={handleOutlineChange}
-            onActiveHeadingChange={handleActiveHeadingChange}
-            onRename={renamePageTitle}
+        {focusMode ? null : (
+          <NotebookRail
+            workspaceName={workspace.name}
+            onOpenSearch={openSearch}
+            onOpenPalette={openPalette}
+            onOpenSettings={openSettings}
+            onOpenTrash={() => setTrashOpen(true)}
           />
-        </main>
+        )}
 
-        <div
-          aria-hidden={!showInspector}
-          className={
-            "flex h-full shrink-0 overflow-hidden transition-[width,opacity] duration-150 ease-out " +
-            (showInspector ? "opacity-100" : "pointer-events-none opacity-0")
-          }
-          style={{ width: showInspector ? inspectorWidth + 6 : 0 }}
-        >
-          <div className="flex h-full" style={{ width: inspectorWidth + 6 }}>
-            <ResizeHandle
-              label={t("layout.inspectorResize")}
-              edge="right"
-              width={inspectorWidth}
-              onChange={setInspectorWidth}
-            />
-            <Inspector
-              page={page}
-              notebookName={notebookName}
-              sectionName={sectionName}
-              width={inspectorWidth}
-              tab={inspectorTab}
-              onTabChange={setInspectorTab}
-              onClose={() => setInspectorOpen(false)}
-              onChanged={reload}
-              onBeforeRestore={handleBeforeRestore}
-              onPageRestored={handlePageRestored}
-              outlineHeadings={outlineHeadings}
-              activeOutlinePos={activeOutlinePos}
-              onOutlineJump={handleOutlineJump}
-            />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {focusMode ? null : <SectionTabs />}
+
+          <div className="flex min-h-0 flex-1">
+            <div
+              aria-hidden={!showSidebar}
+              className={
+                "flex h-full shrink-0 overflow-hidden border-r border-line bg-surface transition-[width,opacity] duration-150 ease-out " +
+                (showSidebar
+                  ? "opacity-100"
+                  : "pointer-events-none border-transparent opacity-0")
+              }
+              style={{ width: showSidebar ? sidebarWidth + 6 : 0 }}
+            >
+              <div className="flex h-full" style={{ width: sidebarWidth + 6 }}>
+                {showSidebar ? (
+                  <>
+                    <PageList />
+                    <ResizeHandle
+                      label={t("layout.pageListResize")}
+                      edge="left"
+                      width={sidebarWidth}
+                      onChange={setSidebarWidth}
+                    />
+                  </>
+                ) : null}
+              </div>
+            </div>
+
+            <main className="min-w-0 flex-1 overflow-y-auto">
+              <PageView
+                page={page}
+                notebookName={pageNotebookName}
+                sectionName={pageSectionName}
+                focusToken={focusTitleToken}
+                reloadToken={pageReloadToken}
+                registerFlush={registerPageFlush}
+                registerInsertMindmap={registerPageInsertMindmap}
+                registerInsertDraw={registerPageInsertDraw}
+                registerOutlineJump={registerOutlineJump}
+                revealRequest={revealRequest}
+                onOutlineChange={handleOutlineChange}
+                onActiveHeadingChange={handleActiveHeadingChange}
+                onRename={renamePageTitle}
+              />
+            </main>
+
+            <div
+              aria-hidden={!showInspector}
+              className={
+                "flex h-full shrink-0 overflow-hidden transition-[width,opacity] duration-150 ease-out " +
+                (showInspector
+                  ? "opacity-100"
+                  : "pointer-events-none opacity-0")
+              }
+              style={{ width: showInspector ? inspectorWidth + 6 : 0 }}
+            >
+              <div className="flex h-full" style={{ width: inspectorWidth + 6 }}>
+                <ResizeHandle
+                  label={t("layout.inspectorResize")}
+                  edge="right"
+                  width={inspectorWidth}
+                  onChange={setInspectorWidth}
+                />
+                <Inspector
+                  page={page}
+                  notebookName={pageNotebookName}
+                  sectionName={pageSectionName}
+                  width={inspectorWidth}
+                  tab={inspectorTab}
+                  onTabChange={setInspectorTab}
+                  onClose={() => setInspectorOpen(false)}
+                  onChanged={reload}
+                  onBeforeRestore={handleBeforeRestore}
+                  onPageRestored={handlePageRestored}
+                  outlineHeadings={outlineHeadings}
+                  activeOutlinePos={activeOutlinePos}
+                  onOutlineJump={handleOutlineJump}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -535,6 +590,10 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        onWorkspaceRestored={(info) => {
+          setSettingsOpen(false);
+          void openWorkspace(info.path);
+        }}
       />
       <TrashDialog
         open={trashOpen}

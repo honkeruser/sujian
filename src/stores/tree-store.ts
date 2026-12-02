@@ -7,6 +7,7 @@ import {
   remapPaths,
 } from "../features/tree/tree-model";
 import * as storage from "../lib/storage";
+import { flushRegisteredChanges } from "../lib/app-lifecycle";
 import type {
   NodeKind,
   NotebookNode,
@@ -16,13 +17,6 @@ import type {
 } from "../lib/storage";
 import { t } from "../locales/zh-CN";
 import { notifyError, notifySuccess } from "./toast-store";
-
-export interface EditingNode {
-  relPath: string;
-  kind: NodeKind;
-  value: string;
-  original: string;
-}
 
 interface DeleteTarget {
   relPath: string;
@@ -42,7 +36,10 @@ interface TreeStore {
   selectedPath: string | null;
   selectedKind: NodeKind | null;
   currentPagePath: string | null;
-  editing: EditingNode | null;
+  activeNotebookPath: string | null;
+  activeSectionPath: string | null;
+  lastSectionByNotebook: Record<string, string>;
+  lastPageBySection: Record<string, string>;
   sidebarWidth: number;
   inspectorWidth: number;
   focusTitleToken: number;
@@ -50,14 +47,14 @@ interface TreeStore {
   clear: () => void;
   reload: () => Promise<void>;
   select: (relPath: string, kind: NodeKind) => void;
+  selectNotebook: (relPath: string) => void;
+  selectSection: (relPath: string) => void;
   toggleExpanded: (relPath: string) => void;
   expandPaths: (paths: string[]) => void;
-  startEditing: (relPath: string, kind: NodeKind) => void;
-  cancelEditing: () => void;
-  commitEditing: (value?: string) => Promise<void>;
+  renameNode: (relPath: string, kind: NodeKind, name: string) => Promise<boolean>;
   renamePageTitle: (relPath: string, title: string) => Promise<boolean>;
-  createNotebook: () => Promise<void>;
-  createSection: (notebookRelPath: string) => Promise<void>;
+  createNotebook: (name?: string) => Promise<void>;
+  createSection: (notebookRelPath: string, name?: string) => Promise<void>;
   createPage: (sectionRelPath: string) => Promise<void>;
   createPageForNotebook: (notebookRelPath: string) => Promise<void>;
   deleteNode: (target: DeleteTarget) => Promise<void>;
@@ -69,11 +66,312 @@ interface TreeStore {
   ) => Promise<void>;
   setSidebarWidth: (width: number) => void;
   setInspectorWidth: (width: number) => void;
-  requestTitleFocus: () => void;
 }
 
 const DEFAULT_SIDEBAR_WIDTH = 260;
 const DEFAULT_INSPECTOR_WIDTH = 280;
+
+interface NavigationSnapshot {
+  activeNotebookPath: string | null;
+  activeSectionPath: string | null;
+  selectedPath: string | null;
+  selectedKind: NodeKind | null;
+  currentPagePath: string | null;
+  lastSectionByNotebook: Record<string, string>;
+  lastPageBySection: Record<string, string>;
+}
+
+function emptyNavigation(): NavigationSnapshot {
+  return {
+    activeNotebookPath: null,
+    activeSectionPath: null,
+    selectedPath: null,
+    selectedKind: null,
+    currentPagePath: null,
+    lastSectionByNotebook: {},
+    lastPageBySection: {},
+  };
+}
+
+function findNotebook(
+  notebooks: NotebookNode[],
+  relPath: string | null,
+): NotebookNode | null {
+  if (!relPath) {
+    return null;
+  }
+  return notebooks.find((notebook) => notebook.relPath === relPath) ?? null;
+}
+
+function findSection(
+  notebooks: NotebookNode[],
+  relPath: string | null,
+): { notebook: NotebookNode; section: SectionNode } | null {
+  if (!relPath) {
+    return null;
+  }
+  for (const notebook of notebooks) {
+    const section = notebook.sections.find((item) => item.relPath === relPath);
+    if (section) {
+      return { notebook, section };
+    }
+  }
+  return null;
+}
+
+function chooseSection(
+  notebook: NotebookNode,
+  preferredRelPath: string | null,
+): SectionNode | null {
+  const preferred =
+    preferredRelPath === null
+      ? undefined
+      : notebook.sections.find((section) => section.relPath === preferredRelPath);
+  return preferred ?? notebook.sections[0] ?? null;
+}
+
+function findPage(section: SectionNode, relPath: string | null): PageNode | null {
+  if (!relPath) {
+    return null;
+  }
+  return section.pages.find((page) => page.relPath === relPath) ?? null;
+}
+
+function firstPage(section: SectionNode): PageNode | null {
+  return section.pages[0] ?? null;
+}
+
+function snapshotFor(
+  notebook: NotebookNode,
+  section: SectionNode | null,
+  page: PageNode | null,
+  state: NavigationSnapshot,
+): NavigationSnapshot {
+  return {
+    activeNotebookPath: notebook.relPath,
+    activeSectionPath: section?.relPath ?? null,
+    selectedPath: page?.relPath ?? section?.relPath ?? notebook.relPath,
+    selectedKind: page ? "page" : section ? "section" : "notebook",
+    currentPagePath: page?.relPath ?? null,
+    lastSectionByNotebook: section
+      ? { ...state.lastSectionByNotebook, [notebook.relPath]: section.relPath }
+      : { ...state.lastSectionByNotebook },
+    lastPageBySection:
+      page && section
+        ? { ...state.lastPageBySection, [section.relPath]: page.relPath }
+        : { ...state.lastPageBySection },
+  };
+}
+
+function restoreNavigation(
+  notebooks: NotebookNode[],
+  settings: WorkspaceSettings,
+): NavigationSnapshot & { expanded: Set<string> } {
+  const available = collectAllPaths(notebooks);
+  const expanded = new Set<string>();
+  for (const path of settings.expandedPaths) {
+    if (available.has(path)) {
+      expanded.add(path);
+    }
+  }
+
+  let selectedPath: string | null = null;
+  let selectedKind: NodeKind | null = null;
+  let currentPagePath: string | null = null;
+  if (settings.selectedPath && available.has(settings.selectedPath)) {
+    const cursor = findCursor(notebooks, settings.selectedPath);
+    if (cursor) {
+      selectedPath = settings.selectedPath;
+      selectedKind = cursor.page ? "page" : cursor.section ? "section" : "notebook";
+      currentPagePath = cursor.page?.relPath ?? null;
+    }
+  } else if (settings.lastOpenPage && available.has(settings.lastOpenPage)) {
+    selectedPath = settings.lastOpenPage;
+    selectedKind = "page";
+    currentPagePath = settings.lastOpenPage;
+  }
+
+  let notebook: NotebookNode | null = null;
+  let section: SectionNode | null = null;
+  if (selectedPath) {
+    const cursor = findCursor(notebooks, selectedPath);
+    if (cursor) {
+      notebook = cursor.notebook;
+      section = cursor.section ?? chooseSection(cursor.notebook, null);
+    }
+  }
+  if (!notebook) {
+    notebook = notebooks[0] ?? null;
+  }
+  if (notebook && !section) {
+    section = chooseSection(notebook, null);
+  }
+  if (!selectedPath && notebook) {
+    selectedPath = section?.relPath ?? notebook.relPath;
+    selectedKind = section ? "section" : "notebook";
+  }
+
+  if (selectedPath) {
+    for (const path of ancestorsOf(selectedPath)) {
+      expanded.add(path);
+    }
+  } else if (notebook && section) {
+    expanded.add(notebook.relPath);
+    expanded.add(section.relPath);
+  }
+
+  if (!notebook) {
+    return { ...emptyNavigation(), expanded };
+  }
+
+  const lastSectionByNotebook: Record<string, string> = {};
+  const lastPageBySection: Record<string, string> = {};
+  if (section) {
+    lastSectionByNotebook[notebook.relPath] = section.relPath;
+    if (currentPagePath) {
+      lastPageBySection[section.relPath] = currentPagePath;
+    }
+  }
+
+  return {
+    activeNotebookPath: notebook.relPath,
+    activeSectionPath: section?.relPath ?? null,
+    selectedPath,
+    selectedKind,
+    currentPagePath,
+    lastSectionByNotebook,
+    lastPageBySection,
+    expanded,
+  };
+}
+
+function reconcileNavigation(
+  notebooks: NotebookNode[],
+  state: NavigationSnapshot,
+): NavigationSnapshot {
+  if (notebooks.length === 0) {
+    return emptyNavigation();
+  }
+
+  const available = collectAllPaths(notebooks);
+  let selectedPath =
+    state.selectedPath && available.has(state.selectedPath) ? state.selectedPath : null;
+  let selectedKind: NodeKind | null = null;
+  let currentPagePath =
+    state.currentPagePath && available.has(state.currentPagePath)
+      ? state.currentPagePath
+      : null;
+  let notebook: NotebookNode | null = null;
+  let section: SectionNode | null = null;
+
+  if (selectedPath) {
+    const cursor = findCursor(notebooks, selectedPath);
+    if (cursor) {
+      notebook = cursor.notebook;
+      section = cursor.section ?? chooseSection(cursor.notebook, null);
+      selectedKind = cursor.page ? "page" : cursor.section ? "section" : "notebook";
+    } else {
+      selectedPath = null;
+    }
+  }
+
+  if (!notebook) {
+    notebook =
+      findNotebook(notebooks, state.activeNotebookPath) ?? notebooks[0] ?? null;
+  }
+  if (notebook && !section) {
+    section =
+      chooseSection(notebook, state.activeSectionPath) ??
+      chooseSection(notebook, null);
+  }
+  if (!selectedPath && notebook) {
+    selectedPath = section?.relPath ?? notebook.relPath;
+    selectedKind = section ? "section" : "notebook";
+  }
+
+  if (currentPagePath) {
+    const pageCursor = findCursor(notebooks, currentPagePath);
+    if (
+      !pageCursor?.page ||
+      !pageCursor.section ||
+      !section ||
+      pageCursor.section.relPath !== section.relPath
+    ) {
+      currentPagePath = null;
+    }
+  }
+
+  const lastSectionByNotebook = { ...state.lastSectionByNotebook };
+  const lastPageBySection = { ...state.lastPageBySection };
+  if (notebook && section) {
+    lastSectionByNotebook[notebook.relPath] = section.relPath;
+    if (currentPagePath) {
+      lastPageBySection[section.relPath] = currentPagePath;
+    }
+  }
+
+  return {
+    activeNotebookPath: notebook?.relPath ?? null,
+    activeSectionPath: section?.relPath ?? null,
+    selectedPath,
+    selectedKind,
+    currentPagePath,
+    lastSectionByNotebook,
+    lastPageBySection,
+  };
+}
+
+function navigateToNotebook(
+  notebook: NotebookNode,
+  state: NavigationSnapshot,
+): NavigationSnapshot {
+  const remembered = notebook.sections
+    .map((section) => ({
+      section,
+      page: findPage(section, state.lastPageBySection[section.relPath] ?? null),
+    }))
+    .find((entry) => entry.page !== null);
+
+  let section: SectionNode | null;
+  let page: PageNode | null;
+  if (remembered?.page) {
+    section = remembered.section;
+    page = remembered.page;
+  } else {
+    section =
+      chooseSection(notebook, state.lastSectionByNotebook[notebook.relPath] ?? null) ??
+      chooseSection(notebook, null);
+    page = section ? firstPage(section) : null;
+  }
+  return snapshotFor(notebook, section, page, state);
+}
+
+function navigateToSection(
+  notebook: NotebookNode,
+  section: SectionNode,
+  state: NavigationSnapshot,
+): NavigationSnapshot {
+  const page =
+    findPage(section, state.lastPageBySection[section.relPath] ?? null) ??
+    firstPage(section);
+  return snapshotFor(notebook, section, page, state);
+}
+
+function remapRecord(
+  record: Record<string, string>,
+  oldPrefix: string,
+  newPrefix: string,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(record)) {
+    next[remapPath(key, oldPrefix, newPrefix)] = remapPath(
+      value,
+      oldPrefix,
+      newPrefix,
+    );
+  }
+  return next;
+}
 
 function clampWidth(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -134,33 +432,6 @@ function replaceNodeName(
           ),
         };
       }),
-    };
-  });
-}
-
-function removeNode(
-  notebooks: NotebookNode[],
-  relPath: string,
-  kind: NodeKind,
-): NotebookNode[] {
-  if (kind === "notebook") {
-    return notebooks.filter((notebook) => notebook.relPath !== relPath);
-  }
-  return notebooks.map((notebook) => {
-    if (kind === "section") {
-      return {
-        ...notebook,
-        sections: notebook.sections.filter(
-          (section) => section.relPath !== relPath,
-        ),
-      };
-    }
-    return {
-      ...notebook,
-      sections: notebook.sections.map((section) => ({
-        ...section,
-        pages: section.pages.filter((page) => page.relPath !== relPath),
-      })),
     };
   });
 }
@@ -336,59 +607,31 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
   selectedPath: null,
   selectedKind: null,
   currentPagePath: null,
-  editing: null,
+  activeNotebookPath: null,
+  activeSectionPath: null,
+  lastSectionByNotebook: {},
+  lastPageBySection: {},
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
   focusTitleToken: 0,
 
   load: async (settings) => {
-    set({ status: "loading", editing: null });
+    set({ status: "loading" });
     try {
       const notebooks = await storage.treeRead();
-      const available = collectAllPaths(notebooks);
-      const expanded = new Set<string>();
-      for (const path of settings.expandedPaths) {
-        if (available.has(path)) {
-          expanded.add(path);
-        }
-      }
-
-      let selectedPath: string | null = null;
-      let selectedKind: NodeKind | null = null;
-      let currentPagePath: string | null = null;
-      if (settings.selectedPath && available.has(settings.selectedPath)) {
-        const cursor = findCursor(notebooks, settings.selectedPath);
-        if (cursor) {
-          selectedPath = settings.selectedPath;
-          selectedKind = cursor.page
-            ? "page"
-            : cursor.section
-              ? "section"
-              : "notebook";
-          currentPagePath = cursor.page ? cursor.page.relPath : null;
-        }
-      } else if (
-        settings.lastOpenPage &&
-        available.has(settings.lastOpenPage)
-      ) {
-        selectedPath = settings.lastOpenPage;
-        selectedKind = "page";
-        currentPagePath = settings.lastOpenPage;
-      }
-
-      if (selectedPath) {
-        for (const path of ancestorsOf(selectedPath)) {
-          expanded.add(path);
-        }
-      }
+      const navigation = restoreNavigation(notebooks, settings);
 
       set({
         notebooks,
         status: "ready",
-        expanded,
-        selectedPath,
-        selectedKind,
-        currentPagePath,
+        expanded: navigation.expanded,
+        activeNotebookPath: navigation.activeNotebookPath,
+        activeSectionPath: navigation.activeSectionPath,
+        selectedPath: navigation.selectedPath,
+        selectedKind: navigation.selectedKind,
+        currentPagePath: navigation.currentPagePath,
+        lastSectionByNotebook: navigation.lastSectionByNotebook,
+        lastPageBySection: navigation.lastPageBySection,
         sidebarWidth: clampWidth(
           settings.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH,
           200,
@@ -414,29 +657,21 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
       selectedPath: null,
       selectedKind: null,
       currentPagePath: null,
-      editing: null,
+      activeNotebookPath: null,
+      activeSectionPath: null,
+      lastSectionByNotebook: {},
+      lastPageBySection: {},
     });
   },
 
   reload: async () => {
     try {
       const notebooks = await storage.treeRead();
-      const available = collectAllPaths(notebooks);
       set((state) => {
-        const selectedPath =
-          state.selectedPath && available.has(state.selectedPath)
-            ? state.selectedPath
-            : null;
-        const currentPagePath =
-          state.currentPagePath && available.has(state.currentPagePath)
-            ? state.currentPagePath
-            : null;
         return {
           notebooks,
           status: "ready",
-          selectedPath,
-          selectedKind: selectedPath ? state.selectedKind : null,
-          currentPagePath,
+          ...reconcileNavigation(notebooks, state),
         };
       });
     } catch (error) {
@@ -445,6 +680,19 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
   },
 
   select: (relPath, kind) => {
+    if (kind === "notebook") {
+      get().selectNotebook(relPath);
+      return;
+    }
+    if (kind === "section") {
+      get().selectSection(relPath);
+      return;
+    }
+    const cursor = findCursor(get().notebooks, relPath);
+    if (!cursor?.page || !cursor.section) {
+      return;
+    }
+    const section = cursor.section;
     set((state) => {
       const expanded = new Set(state.expanded);
       for (const path of ancestorsOf(relPath)) {
@@ -452,10 +700,50 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
       }
       return {
         selectedPath: relPath,
-        selectedKind: kind,
-        currentPagePath: kind === "page" ? relPath : state.currentPagePath,
+        selectedKind: "page",
+        currentPagePath: relPath,
+        activeNotebookPath: cursor.notebook.relPath,
+        activeSectionPath: section.relPath,
+        lastSectionByNotebook: {
+          ...state.lastSectionByNotebook,
+          [cursor.notebook.relPath]: section.relPath,
+        },
+        lastPageBySection: {
+          ...state.lastPageBySection,
+          [section.relPath]: relPath,
+        },
         expanded,
       };
+    });
+  },
+
+  selectNotebook: (relPath) => {
+    const notebook = findNotebook(get().notebooks, relPath);
+    if (!notebook) {
+      return;
+    }
+    set((state) => {
+      const next = navigateToNotebook(notebook, state);
+      const expanded = new Set(state.expanded);
+      expanded.add(notebook.relPath);
+      if (next.activeSectionPath) {
+        expanded.add(next.activeSectionPath);
+      }
+      return { ...next, expanded };
+    });
+  },
+
+  selectSection: (relPath) => {
+    const found = findSection(get().notebooks, relPath);
+    if (!found) {
+      return;
+    }
+    set((state) => {
+      const next = navigateToSection(found.notebook, found.section, state);
+      const expanded = new Set(state.expanded);
+      expanded.add(found.notebook.relPath);
+      expanded.add(found.section.relPath);
+      return { ...next, expanded };
     });
   },
 
@@ -481,89 +769,31 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
     });
   },
 
-  startEditing: (relPath, kind) => {
-    const original = nodeDisplayName(get().notebooks, relPath, kind);
-    set({
-      editing: { relPath, kind, value: original, original },
-      selectedPath: relPath,
-      selectedKind: kind,
-    });
-  },
-
-  cancelEditing: () => set({ editing: null }),
-
-  commitEditing: async (value) => {
-    const editing = get().editing;
-    if (!editing) {
-      return;
-    }
-    const nextName = displayTitle(value ?? editing.value);
-    set({ editing: null });
-    if (nextName === editing.original) {
-      return;
-    }
-
-    const snapshot = get().notebooks;
-    set({
-      notebooks: replaceNodeName(
-        snapshot,
-        editing.relPath,
-        editing.kind,
-        nextName,
-      ),
-    });
-
-    try {
-      const result = await storage.nodeRename(
-        editing.relPath,
-        editing.kind,
-        nextName,
-      );
-      set((state) => ({
-        notebooks: renameInTree(state.notebooks, editing.relPath, result.relPath),
-        expanded: remapPaths(
-          state.expanded,
-          editing.relPath,
-          result.relPath,
-        ),
-        selectedPath:
-          state.selectedPath === editing.relPath
-            ? result.relPath
-            : state.selectedPath
-              ? remapPath(
-                  state.selectedPath,
-                  editing.relPath,
-                  result.relPath,
-                )
-              : null,
-        selectedKind: editing.kind,
-        currentPagePath: state.currentPagePath
-          ? remapPath(
-              state.currentPagePath,
-              editing.relPath,
-              result.relPath,
-            )
-          : null,
-      }));
-      await get().reload();
-    } catch (error) {
-      set({ notebooks: snapshot });
-      notifyError(t("tree.renameFailed"), error);
-    }
-  },
-
-  renamePageTitle: async (relPath, title) => {
-    const nextTitle = displayTitle(title);
-    const current = nodeDisplayName(get().notebooks, relPath, "page");
-    if (nextTitle === current) {
+  renameNode: async (relPath, kind, name) => {
+    const nextName = displayTitle(name);
+    const current = nodeDisplayName(get().notebooks, relPath, kind);
+    if (nextName === current) {
       return true;
     }
-    const snapshot = get().notebooks;
+    if (!(await flushRegisteredChanges())) {
+      return false;
+    }
+    const state = get();
+    const snapshot = state.notebooks;
+    const snapshotNavigation: NavigationSnapshot = {
+      activeNotebookPath: state.activeNotebookPath,
+      activeSectionPath: state.activeSectionPath,
+      selectedPath: state.selectedPath,
+      selectedKind: state.selectedKind,
+      currentPagePath: state.currentPagePath,
+      lastSectionByNotebook: state.lastSectionByNotebook,
+      lastPageBySection: state.lastPageBySection,
+    };
     set({
-      notebooks: replaceNodeName(snapshot, relPath, "page", nextTitle),
+      notebooks: replaceNodeName(snapshot, relPath, kind, nextName),
     });
     try {
-      const result = await storage.nodeRename(relPath, "page", nextTitle);
+      const result = await storage.nodeRename(relPath, kind, nextName);
       set((state) => ({
         notebooks: renameInTree(state.notebooks, relPath, result.relPath),
         expanded: remapPaths(state.expanded, relPath, result.relPath),
@@ -573,82 +803,77 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
             : state.selectedPath
               ? remapPath(state.selectedPath, relPath, result.relPath)
               : null,
+        selectedKind:
+          state.selectedPath === relPath ? kind : state.selectedKind,
         currentPagePath:
-          state.currentPagePath === relPath
-            ? result.relPath
-            : state.currentPagePath
-              ? remapPath(state.currentPagePath, relPath, result.relPath)
-              : null,
+          state.currentPagePath
+            ? remapPath(state.currentPagePath, relPath, result.relPath)
+            : null,
+        activeNotebookPath: state.activeNotebookPath
+          ? remapPath(state.activeNotebookPath, relPath, result.relPath)
+          : null,
+        activeSectionPath: state.activeSectionPath
+          ? remapPath(state.activeSectionPath, relPath, result.relPath)
+          : null,
+        lastSectionByNotebook: remapRecord(
+          state.lastSectionByNotebook,
+          relPath,
+          result.relPath,
+        ),
+        lastPageBySection: remapRecord(
+          state.lastPageBySection,
+          relPath,
+          result.relPath,
+        ),
       }));
       await get().reload();
       return true;
     } catch (error) {
-      set({ notebooks: snapshot });
-      notifyError(t("tree.renamePageFailed"), error);
+      set({ notebooks: snapshot, ...snapshotNavigation });
+      notifyError(
+        kind === "page" ? t("tree.renamePageFailed") : t("tree.renameFailed"),
+        error,
+      );
       return false;
     }
   },
 
-  createNotebook: async () => {
-    set({ editing: null });
+  renamePageTitle: async (relPath, title) => {
+    return get().renameNode(relPath, "page", title);
+  },
+
+  createNotebook: async (name) => {
     try {
-      const created = await storage.notebookCreate("未命名笔记本");
+      const created = await storage.notebookCreate(
+        name?.trim() || t("tree.untitledNotebook"),
+      );
       await get().reload();
-      set((state) => ({
-        expanded: new Set([...state.expanded, created.relPath]),
-        selectedPath: created.relPath,
-        selectedKind: "notebook",
-        editing: {
-          relPath: created.relPath,
-          kind: "notebook",
-          value: created.name,
-          original: created.name,
-        },
-      }));
+      get().selectNotebook(created.relPath);
     } catch (error) {
       notifyError(t("tree.createNotebookFailed"), error);
     }
   },
 
-  createSection: async (notebookRelPath) => {
-    set({ editing: null });
+  createSection: async (notebookRelPath, name) => {
     try {
       const created = await storage.sectionCreate(
         notebookRelPath,
-        "未命名分区",
+        name?.trim() || t("tree.untitledSection"),
       );
       await get().reload();
-      set((state) => ({
-        expanded: new Set([...state.expanded, notebookRelPath]),
-        selectedPath: created.relPath,
-        selectedKind: "section",
-        editing: {
-          relPath: created.relPath,
-          kind: "section",
-          value: created.name,
-          original: created.name,
-        },
-      }));
+      get().selectSection(created.relPath);
     } catch (error) {
       notifyError(t("tree.createSectionFailed"), error);
     }
   },
 
   createPage: async (sectionRelPath) => {
-    set({ editing: null });
     try {
       const created = await storage.pageCreate(sectionRelPath, "未命名");
       await get().reload();
+      get().select(created.relPath, "page");
       set((state) => {
-        const expanded = new Set(state.expanded);
-        for (const path of ancestorsOf(created.relPath)) {
-          expanded.add(path);
-        }
         return {
-          expanded,
-          selectedPath: created.relPath,
-          selectedKind: "page",
-          currentPagePath: created.relPath,
           focusTitleToken: state.focusTitleToken + 1,
         };
       });
@@ -658,7 +883,6 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
   },
 
   createPageForNotebook: async (notebookRelPath) => {
-    set({ editing: null });
     try {
       const notebooks = get().notebooks;
       const notebook = notebooks.find((item) => item.relPath === notebookRelPath);
@@ -675,16 +899,9 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
       }
       const created = await storage.pageCreate(sectionPath, "未命名");
       await get().reload();
+      get().select(created.relPath, "page");
       set((state) => {
-        const expanded = new Set(state.expanded);
-        for (const path of ancestorsOf(created.relPath)) {
-          expanded.add(path);
-        }
         return {
-          expanded,
-          selectedPath: created.relPath,
-          selectedKind: "page",
-          currentPagePath: created.relPath,
           focusTitleToken: state.focusTitleToken + 1,
         };
       });
@@ -694,14 +911,19 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
   },
 
   deleteNode: async (target) => {
+    if (!(await flushRegisteredChanges())) {
+      return;
+    }
     const state = get();
     const adjacent = findAdjacent(state.notebooks, target.relPath, target.kind);
-    const snapshot = state.notebooks;
-    const snapshotSelection = {
+    const snapshotNavigation: NavigationSnapshot = {
+      activeNotebookPath: state.activeNotebookPath,
+      activeSectionPath: state.activeSectionPath,
       selectedPath: state.selectedPath,
       selectedKind: state.selectedKind,
       currentPagePath: state.currentPagePath,
-      expanded: state.expanded,
+      lastSectionByNotebook: state.lastSectionByNotebook,
+      lastPageBySection: state.lastPageBySection,
     };
 
     const nextCurrentPage =
@@ -714,11 +936,9 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
         : state.currentPagePath;
 
     set({
-      notebooks: removeNode(state.notebooks, target.relPath, target.kind),
       selectedPath: adjacent?.relPath ?? null,
       selectedKind: adjacent?.kind ?? null,
       currentPagePath: nextCurrentPage,
-      editing: null,
     });
 
     try {
@@ -726,7 +946,7 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
       await get().reload();
       notifySuccess(t("tree.deleted"), target.name);
     } catch (error) {
-      set({ notebooks: snapshot, ...snapshotSelection });
+      set(snapshotNavigation);
       notifyError(t("tree.deleteFailed"), error);
     }
   },
@@ -737,8 +957,20 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
     targetParentRelPath,
     targetIndex,
   ) => {
+    if (!(await flushRegisteredChanges())) {
+      return;
+    }
     const state = get();
     const snapshot = state.notebooks;
+    const snapshotNavigation: NavigationSnapshot = {
+      activeNotebookPath: state.activeNotebookPath,
+      activeSectionPath: state.activeSectionPath,
+      selectedPath: state.selectedPath,
+      selectedKind: state.selectedKind,
+      currentPagePath: state.currentPagePath,
+      lastSectionByNotebook: state.lastSectionByNotebook,
+      lastPageBySection: state.lastPageBySection,
+    };
     const optimistic = optimisticMove(
       state.notebooks,
       relPath,
@@ -751,7 +983,6 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
     }
     set({
       notebooks: optimistic,
-      editing: null,
       expanded: new Set([
         ...state.expanded,
         ...(targetParentRelPath ? [targetParentRelPath] : []),
@@ -777,10 +1008,26 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
         currentPagePath: current.currentPagePath
           ? remapPath(current.currentPagePath, relPath, result.relPath)
           : null,
+        activeNotebookPath: current.activeNotebookPath
+          ? remapPath(current.activeNotebookPath, relPath, result.relPath)
+          : null,
+        activeSectionPath: current.activeSectionPath
+          ? remapPath(current.activeSectionPath, relPath, result.relPath)
+          : null,
+        lastSectionByNotebook: remapRecord(
+          current.lastSectionByNotebook,
+          relPath,
+          result.relPath,
+        ),
+        lastPageBySection: remapRecord(
+          current.lastPageBySection,
+          relPath,
+          result.relPath,
+        ),
       }));
       await get().reload();
     } catch (error) {
-      set({ notebooks: snapshot });
+      set({ notebooks: snapshot, ...snapshotNavigation });
       notifyError(t("tree.moveFailed"), error);
     }
   },
@@ -793,7 +1040,4 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
     set({ inspectorWidth: clampWidth(width, 220, 520) });
   },
 
-  requestTitleFocus: () => {
-    set((state) => ({ focusTitleToken: state.focusTitleToken + 1 }));
-  },
 }));

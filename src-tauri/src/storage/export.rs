@@ -6,6 +6,8 @@ use super::error::StorageError;
 use super::fs_repo;
 use super::Storage;
 
+const MAX_SVG_BYTES: usize = 10 * 1024 * 1024;
+
 fn export_dir(raw: &str) -> Result<PathBuf, StorageError> {
     let path = Path::new(raw.trim());
     if !path.is_absolute() {
@@ -54,6 +56,106 @@ fn copy_tree(source: &Path, target: &Path, written: &mut Vec<String>) -> Result<
         written.push(winpath::display_path(&destination));
     }
     Ok(())
+}
+
+fn output_file(raw: &str, extension: &str) -> Result<PathBuf, StorageError> {
+    let path = Path::new(raw.trim());
+    if !path.is_absolute() {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export file must be an absolute path",
+        )
+        .with_path(raw));
+    }
+    let parent = path.parent().ok_or_else(|| {
+        StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export file has no parent folder",
+        )
+        .with_path(raw)
+    })?;
+    let parent = std::fs::canonicalize(parent).map_err(|err| {
+        StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            format!("export folder is not available: {err}"),
+        )
+        .with_path(winpath::display_path(parent))
+    })?;
+    if !parent.is_dir() {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export target is not a folder",
+        )
+        .with_path(winpath::display_path(&parent)));
+    }
+    let mut name = path
+        .file_name()
+        .map(|value| value.to_os_string())
+        .ok_or_else(|| StorageError::invalid_path(raw))?;
+    let candidate = Path::new(&name);
+    if !candidate
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case(extension))
+    {
+        name = format!("{}.{extension}", candidate.to_string_lossy()).into();
+    }
+    let target = parent.join(name);
+    if target.is_dir() {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "export target is a folder",
+        )
+        .with_path(winpath::display_path(&target)));
+    }
+    Ok(target)
+}
+
+/// Writes a rendered HTML document to the file chosen by the user.
+pub fn export_html(
+    storage: &Storage,
+    rel_path: &str,
+    dest_path: &str,
+    html: &str,
+) -> Result<String, StorageError> {
+    fs_repo::read_page(storage, rel_path)?;
+    let target = output_file(dest_path, "html")?;
+    atomic::write_atomic(&target, html.as_bytes())?;
+    Ok(winpath::display_path(&target))
+}
+
+/// Reads a mindmap/draw SVG thumbnail for embedding into an exported page.
+pub fn read_svg_asset(storage: &Storage, rel_path: &str) -> Result<String, StorageError> {
+    if !rel_path.starts_with(".sujian/assets/") {
+        return Err(StorageError::invalid_path(rel_path));
+    }
+    let extension = Path::new(rel_path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("");
+    if !extension.eq_ignore_ascii_case("svg") {
+        return Err(StorageError::unsupported_format(
+            rel_path,
+            "only SVG thumbnails can be read",
+        ));
+    }
+    let path = storage.resolve(rel_path)?;
+    if !path.is_file() {
+        return Err(StorageError::asset_not_found(rel_path));
+    }
+    let metadata = std::fs::metadata(&path).map_err(|err| StorageError::io(Some(&path), &err))?;
+    if metadata.len() > MAX_SVG_BYTES as u64 {
+        return Err(StorageError::asset_too_large(rel_path, MAX_SVG_BYTES));
+    }
+    let text = std::fs::read_to_string(&path).map_err(|err| StorageError::io(Some(&path), &err))?;
+    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    if !(trimmed.starts_with("<svg") || trimmed.starts_with("<?xml")) {
+        return Err(StorageError::unsupported_format(
+            rel_path,
+            "asset is not an SVG image",
+        ));
+    }
+    Ok(text)
 }
 
 /// Exports one page and its assets as a self-contained Markdown package.

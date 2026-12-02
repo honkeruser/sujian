@@ -8,13 +8,18 @@ import {
   type UiDensity,
 } from "../app/appearance";
 import { cn } from "../lib/format";
+import type { WorkspaceInfo } from "../lib/ipc/types";
 import { t } from "../locales/zh-CN";
 import { useAppearanceStore } from "../stores/appearance-store";
 import { Dialog } from "./Dialog";
+import { AboutSettings } from "./settings/AboutSettings";
+import { StorageSettings } from "./settings/StorageSettings";
+import { WindowSettings } from "./settings/WindowSettings";
 
 interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
+  onWorkspaceRestored: (workspace: WorkspaceInfo) => void;
 }
 
 const DENSITY_OPTIONS: ReadonlyArray<{
@@ -68,7 +73,11 @@ function SliderRow({
   );
 }
 
-export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  onClose,
+  onWorkspaceRestored,
+}: SettingsDialogProps) {
   const appearance = useAppearanceStore((state) => state.settings);
   const update = useAppearanceStore((state) => state.update);
   const replace = useAppearanceStore((state) => state.replace);
@@ -302,6 +311,12 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             })}
           </div>
         </section>
+
+        <WindowSettings />
+
+        <StorageSettings onWorkspaceRestored={onWorkspaceRestored} />
+
+        <AboutSettings />
 
         <section aria-labelledby="settings-preview">
           <h3 id="settings-preview" className="settings-section-title">
