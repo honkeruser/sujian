@@ -48,34 +48,43 @@ export function TopBar({
   onFormatCommand,
 }: TopBarProps) {
   const title = pageTitle?.trim() || t("page.untitled");
-  const hasPage = Boolean(notebookName && sectionName && pageTitle);
+  const hasContext = Boolean(notebookName);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-app px-4">
       <nav
         aria-label={t("nav.breadcrumb")}
         className="flex min-w-0 max-w-[30%] shrink items-center gap-1.5 text-[13px] text-secondary"
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-secondary"
       >
-        {hasPage ? (
+        {hasContext ? (
           <>
             <span className="min-w-0 truncate">{notebookName}</span>
-            <ChevronRight
-              size={16}
-              className="shrink-0 text-tertiary"
-              aria-hidden="true"
-            />
-            <span className="min-w-0 truncate">{sectionName}</span>
-            <ChevronRight
-              size={16}
-              className="shrink-0 text-tertiary"
-              aria-hidden="true"
-            />
-            <span
-              aria-current="page"
-              className="min-w-0 truncate font-medium text-primary"
-            >
-              {title}
-            </span>
+            {sectionName ? (
+              <>
+                <ChevronRight
+                  size={16}
+                  className="shrink-0 text-tertiary"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 truncate">{sectionName}</span>
+              </>
+            ) : null}
+            {pageTitle ? (
+              <>
+                <ChevronRight
+                  size={16}
+                  className="shrink-0 text-tertiary"
+                  aria-hidden="true"
+                />
+                <span
+                  aria-current="page"
+                  className="min-w-0 truncate font-medium text-primary"
+                >
+                  {title}
+                </span>
+              </>
+            ) : null}
           </>
         ) : (
           <span className="font-medium text-primary">{t("app.name")}</span>

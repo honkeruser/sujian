@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  AppInfo,
+  AppSettings,
   AppStateView,
   DrawFile,
   DrawSaved,
@@ -17,6 +19,8 @@ import type {
 } from "./ipc/types";
 
 export type {
+  AppInfo,
+  AppSettings,
   AppStateView,
   DrawFile,
   DrawSaved,
@@ -364,6 +368,65 @@ export function exportPage(
   destDir: string,
 ): Promise<string[]> {
   return call<string[]>("export_page", { relPath, destDir });
+}
+
+export function pageExportHtml(
+  relPath: string,
+  destPath: string,
+  html: string,
+): Promise<string> {
+  return call<string>("page_export_html", { relPath, destPath, html });
+}
+
+export function assetSvgRead(relPath: string): Promise<string> {
+  return call<string>("asset_svg_read", { relPath });
+}
+
+export function backupExport(destDir: string): Promise<string> {
+  return call<string>("backup_export", { destDir });
+}
+
+export function backupRestore(
+  zipPath: string,
+  destDir: string,
+): Promise<WorkspaceInfo> {
+  return call<WorkspaceInfo>("backup_restore", { zipPath, destDir });
+}
+
+export function appSettingsGet(): Promise<AppSettings> {
+  return call<AppSettings>("app_settings_get");
+}
+
+export function appSettingsUpdate(
+  patch: Partial<AppSettings>,
+): Promise<AppSettings> {
+  return call<AppSettings>("app_settings_update", {
+    minimizeToTray: patch.minimizeToTray ?? null,
+  });
+}
+
+export function appInfo(): Promise<AppInfo> {
+  return call<AppInfo>("app_info");
+}
+
+export function openDataDir(): Promise<void> {
+  return call<void>("open_data_dir");
+}
+
+export function openLogDir(): Promise<void> {
+  return call<void>("open_log_dir");
+}
+
+export function windowHideToTray(): Promise<void> {
+  return call<void>("window_hide_to_tray");
+}
+
+export function windowShow(): Promise<void> {
+  return call<void>("window_show");
+}
+
+export function appExit(): Promise<void> {
+  return call<void>("app_exit");
 }
 
 export function appStateGet(): Promise<AppStateView> {

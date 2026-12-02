@@ -68,6 +68,21 @@ export interface AppStateView {
   lastWorkspace: string | null;
 }
 
+export interface AppSettings {
+  minimizeToTray: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+  name: string;
+  identifier: string;
+  license: string;
+  workspacePath: string | null;
+  dataDir: string | null;
+  logDir: string | null;
+  configDir: string;
+}
+
 export type NodeKind = "notebook" | "section" | "page";
 
 export interface NodeRef {

@@ -52,7 +52,7 @@
 
 - 用户可以在一个工作区内连续记录 30 天，不需要外部工具补位。
 - 强制结束进程后，最近一次成功保存的内容完整可读，不出现半截文件。
-- 删除 index.db 后重启，应用自动重建索引，树与搜索恢复，无需用户干预。
+- 删除 index.db 后重启，应用自动重建索引，导航与搜索恢复，无需用户干预。
 - 卸载素笺后，工作区目录可直接用 VS Code、Typora 等编辑器打开，正文与图片可读。
 
 ## 2. 功能范围
@@ -76,7 +76,7 @@
 | F13 | 自动保存 | 停止输入 800ms 或最多 5s 落盘；Ctrl+S 立即保存 | 杀进程不丢已保存内容 |
 | F14 | 历史版本 | 内容变化且距上次快照 ≥ 5 分钟时自动留档，也可手动创建；可查看、对比、恢复 | 恢复前先备份当前版本；每页最多 50 份、保留 30 天 |
 | F15 | 回收站 | 删除进 .sujian/trash；可恢复、彻底删除、清空 | 恢复到原路径；冲突自动加 (2) |
-| F16 | 导出 | 当前页或整个笔记本导出为 Markdown 包（.md + assets/） | 导出物脱离素笺仍可读，图片可显示 |
+| F16 | 导出 | 当前页导出为 Markdown 包（.md + assets/）、独立 HTML，或经系统打印对话框另存为 PDF | 导出物脱离素笺仍可读，图片可显示；PDF 排版复用编辑器正文 |
 | F17 | 快速切换 | Ctrl+K，最近访问 + 最近修改，按标题/路径/拼音首字母匹配 | 全键盘操作，Esc 关闭 |
 | F18 | 快捷键 | F2、Ctrl+N、Ctrl+S、Ctrl+K 等 | 见 6.1，应用内一致 |
 | F19 | 标签 | frontmatter 中 tags 编辑；搜索按标签过滤 | 去重、去空白、上限 32 个 |
@@ -95,9 +95,9 @@
 | AI 功能 | 非核心路径，且需要网络与成本 |
 | 移动端、网页版 | Windows 桌面单点突破 |
 | 多语言 | 只发简体中文，代码层预留文案表但不接 i18n 框架 |
-| PDF / Word 导出 | 排版引擎成本高，Markdown 包已满足迁移需求 |
+| Word 导出 | 排版引擎成本高，Markdown 包与 HTML 已满足迁移需求 |
 | Markdown 源码模式 | v0.1 只有所见即所得，避免双模式同步问题 |
-| 拖拽排序、拖拽移动 | 右键「上移/下移/移动到」已覆盖，拖拽留到 v0.2 |
+| 跨分区拖拽、笔记本/分区拖拽排序 | 页面列表支持同一分区内拖拽排序；跨分区移动继续用「移动到分区…」，避免误操作 |
 | 多窗口、多工作区并存 | 单实例单工作区，避免写入竞争 |
 | 双链、反链、关系图 | 需要引用索引与链接语法，超出 v0.1 |
 | 数学公式、脚注、Mermaid、HTML 内嵌 | 编辑器与导出链路复杂，先保证核心 Markdown |
@@ -107,9 +107,9 @@
 ### 2.3 功能边界细则
 
 - 页只能存在于分区内。在笔记本上执行「新建页」时，自动创建名为「未分区」的分区再建页。
-- 排序只由 notebook.json / section.json 的 order 与页面文件名的自然序决定；不做手工拖拽。
+- 排序以 notebook.json / section.json 的 order 与页面文件名的自然序为基线；页面列表允许在同一分区内拖拽调整顺序，跨分区移动通过「移动到分区…」完成。
 - 搜索输入 1 个字符起即可走 FTS；中文按单字建立索引，不扫描工作区文件（见 5.10.5）。
-- 导出只导出 Markdown 包，不导出 PDF；脑图与画板以原始 assets 文件随包导出，fence 保持不变。
+- 当前页可导出 Markdown 包、独立 HTML 或经系统打印另存 PDF；不支持整本笔记本导出。脑图与画板在 Markdown 包中随原始 assets 文件导出，fence 保持不变。
 - 关闭窗口时若仍有未保存内容，先尝试保存；保存失败才阻断关闭并提示。
 
 ## 3. 技术栈与版本
@@ -133,7 +133,6 @@
 | react / react-dom | 18.3.1 | UI 运行时，不上 19 |
 | @tauri-apps/api | 2.1.x | invoke、事件、窗口 |
 | @tauri-apps/plugin-dialog | 2.0.x | 选择/新建工作区文件夹 |
-| @tauri-apps/plugin-opener | 2.2.x | 打开外部链接、资源管理器定位 |
 | @tiptap/react、@tiptap/core、@tiptap/pm、@tiptap/starter-kit | 2.11.x | 编辑器内核 |
 | @tiptap/extension-highlight | 2.11.x | ==高亮== |
 | @tiptap/extension-link | 2.11.x | 链接 |
@@ -162,11 +161,12 @@
 
 | crate | 版本 | 用途 |
 | --- | --- | --- |
-| tauri | 2.1 | 应用框架 |
+| tauri | 2.1（tray-icon） | 应用框架与系统托盘 |
 | tauri-build | 2.0 | 构建脚本 |
 | tauri-plugin-dialog | 2.0 | 文件夹选择 |
-| tauri-plugin-opener | 2.2 | 打开链接与资源管理器 |
 | tauri-plugin-single-instance | 2.2 | 单实例，第二实例聚焦已有窗口 |
+| tauri-plugin-log | 2.2.3 | 应用级日志，附加工作区文件日志 |
+| tauri-plugin-updater | 2.3.1 | 仅预留更新插件与配置，不接更新服务器 |
 | serde / serde_json | 1.0 | 序列化 |
 | serde_yaml_ng | 0.10 | frontmatter 读写，保留未知字段 |
 | indexmap | 2.6（serde） | 保持 frontmatter 键顺序 |
@@ -176,7 +176,8 @@
 | walkdir | 2.5 | 目录遍历 |
 | thiserror | 2.0 | StorageError |
 | sha2 | 0.10 | 内容哈希，去重与冲突判断 |
-| tracing / tracing-subscriber | 0.1 / 0.3 | 日志 |
+| log | 0.4 | 日志门面，供工作区日志包装器写入 |
+| zip | 2.4（default-features = false，deflate） | 工作区备份与恢复；锁 2.6.1，避免需要 Rust 1.89 的 9.x |
 | windows-sys | 0.59（Win32_Storage_FileSystem、Win32_Foundation） | MoveFileExW 原子替换 |
 | tempfile | 3（dev） | 存储层单测 |
 
@@ -208,7 +209,7 @@ sujian/
 │  ├─ main.tsx                 # 入口，只做挂载与启动打点
 │  ├─ App.tsx                  # 根布局与路由状态
 │  ├─ app/                     # 启动流程、窗口事件、全局快捷键
-│  ├─ components/              # 通用组件：按钮、对话框、树、页签、提示
+│  ├─ components/              # 通用组件：按钮、对话框、图标栏、页签、列表、提示
 │  ├─ editor/                  # TipTap 编辑器、扩展、Markdown 解析/序列化
 │  ├─ blocks/                  # 自定义块：mindmap、draw、image、code
 │  ├─ features/                # workspace、tree、search、outline、history、trash、export、command-palette、settings
@@ -253,7 +254,7 @@ sujian/
 
 - 页面组件 → feature hook → store → lib/ipc → Rust 命令。组件不得直接 import @tauri-apps/api 或插件包。
 - src/lib/ipc 是唯一允许出现 invoke 的地方；每个命令一个包装函数，输入输出使用 src/lib/ipc/types.ts 中的类型。
-- 正文与 TipTap 实例不进入全局 store。store 只保存：当前页 relPath、脏标记、保存状态、页签、树与 UI 状态。
+- 正文与 TipTap 实例不进入全局 store。store 只保存：当前页 relPath、脏标记、保存状态、页签、导航与 UI 状态。
 - 编辑器内容只在保存时序列化，避免每次击键触发 React 渲染。
 - 二进制图片通过 IPC 取字节后生成 Blob URL，按 relPath + mtime 缓存，卸载时 revoke；不使用 asset 协议。
 
@@ -337,7 +338,7 @@ sujian/
 
 推论：
 
-1. 树结构以磁盘目录为准，index.db 不参与「有哪些页」的判定。
+1. 导航结构以磁盘目录为准，index.db 不参与「有哪些页」的判定。
 2. 搜索索引中的文本是索引数据，不是正文；删掉 index.db 后搜索能力必须完整恢复。
 3. 任何元数据修复只能补缺失字段，不得覆盖用户已有的有效值。
 
@@ -357,6 +358,8 @@ sujian/
 │  ├─ history/
 │  │  └─ 01JBXQ8Z3K4M5N6P7Q8R9S0T1V/
 │  │     └─ 20261201T080211004Z-a1b2c3d4.md
+│  ├─ logs/
+│  │  └─ sujian-2026-12-02.log     <- 工作区日志，保留 7 天
 │  └─ trash/
 │     └─ 01JF4G5H6J7K8M9N0P1Q2R3S4T/
 │        ├─ meta.json
@@ -429,7 +432,7 @@ sujian/
 - icon 为单个 emoji 或空字符串；空字符串回退到默认图标；长度上限 8 个码位。
 - order 为整数，步长 100；重排时按当前顺序重写为 100、200、300…；order 相同则按 name 的自然序（localeCompare zh-CN）兜底。
 - id 在笔记本/分区整个生命周期不变；移动分区不做，v0.1 只支持页移动。
-- 读取失败（缺失或 JSON 损坏）：目录仍出现在树中，name 用目录名，icon 为空，order 用 999999，并在节点上标记 broken；不阻断其他节点。
+- 读取失败（缺失或 JSON 损坏）：目录仍出现在导航中，name 用目录名，icon 为空，order 用 999999，并在节点上标记 broken；不阻断其他节点。
 - 没有 notebook.json 的目录不视为笔记本，但其中若含 section.json 或 .md，不递归猜测，直接忽略。
 
 ### 5.5 页文件与命名
@@ -437,7 +440,7 @@ sujian/
 - 页文件路径：<笔记本目录>/<分区目录>/<文件名>.md。
 - title 是显示名，允许包含 / : 等不能进文件名的字符；文件名是 title 经清洗后的派生值。
 - title 为空或清洗后为空时，显示「未命名」。
-- 树显示 frontmatter.title；title 与文件名不一致是允许的，但新建与重命名必须同步。
+- 页面列表显示 frontmatter.title；title 与文件名不一致是允许的，但新建与重命名必须同步。
 
 清洗算法（唯一实现：src-tauri/src/fsx/winpath.rs 的 sanitize_name）：
 
@@ -501,7 +504,7 @@ tags:
   - 列表可见，title 用文件名，id 临时生成；
   - 首次打开时提示「补充页面信息」，确认后备份原文件到 history，再写入完整 frontmatter；
   - 自动重建索引时不改写裸页，只在索引中标记 needsFrontmatter。
-- YAML 语法错误：页面只读，树中标记 broken，打开时显示错误与「备份并修复」；修复会先把原文件完整复制到 history，再写入新 frontmatter，正文逐字保留。
+- YAML 语法错误：页面只读，导航中标记 broken，打开时显示错误与「备份并修复」；修复会先把原文件完整复制到 history，再写入新 frontmatter，正文逐字保留。
 - 空文件（0 字节）按「未命名 + 空正文」处理，首次保存时补 frontmatter。
 - 写入 frontmatter 使用 serde_yaml_ng 序列化，禁止手工拼字符串。
 
@@ -743,17 +746,13 @@ LIMIT ?6 OFFSET ?7;
 
 ### 5.12 export
 
-v0.1 只导出 Markdown 包。
+v0.1 支持当前页的 Markdown 包、独立 HTML 与 PDF 打印导出。
 
-- 单页导出到 <destDir>/<清洗后的 title>.md，资源复制到 <destDir>/assets/<pageId>/。
-- 笔记本导出到 <destDir>/<笔记本目录名>/ 下，保留分区目录与页文件名，资源统一复制到 <导出根>/assets/<pageId>/。
-- 正文重写规则（保证任意标准 Markdown 阅读器都能按相对路径找到资源）：
-  - 图片链接 .sujian/assets/<pageId>/... 与 fence 的 file 字段，一律改写为「从该页所在目录出发、指向导出根 assets 的 POSIX 相对路径」；
-  - 单页导出时页与 assets 同级，结果为 assets/<pageId>/...；分区内页面深两层，结果为 ../../assets/<pageId>/...；
-  - 相对路径由统一的 relative_path(fromDir, target) 计算，禁止手写 ../；
-  - 只复制被引用的资源，缺失资源保留原链接并在结果 warnings 中列出。
-- 目标已存在时：文件追加 (2)；目录合并写入，同名文件追加 (2)，不覆盖用户已有文件。
-- 导出结果返回写入的文件列表与警告；失败整体返回 EXPORT_FAILED 并保留已写文件，提示用户目标目录可能不完整。
+- Markdown：单页导出到 <destDir>/<清洗后的 title>.md，资源复制到 <destDir>/assets/<pageId>/；正文中的 .sujian/assets/<pageId>/... 改写为 assets/<pageId>/...，保证脱离素笺仍能显示图片。目标已存在时追加 (2)，不覆盖用户已有文件。
+- HTML：前端按编辑器同一套 Markdown 方言解析正文（含高亮、任务列表、脑图/画板 fence），内联 CSS 并复用工作区字体、字号、行高与主色。图片经 image_read 转为 base64 data URL，脑图/画板经 mindmap_load、draw_load 取得 SVG 缩略图后内联；缺失资源降级为占位文案，不阻断整页导出。完整 HTML 交 Rust page_export_html 原子写入用户选择的绝对路径，扩展名固定为 .html。
+- PDF：使用 WebView 的系统打印能力（window.print()）。导出前把同一份 HTML 临时挂到 #sujian-print-root，仅打印时显示，正文与图片加载完成后弹出打印对话框，用户选择「另存为 PDF」；打印结束后清理 DOM 并恢复标题。不引入独立 PDF 排版引擎。
+- 三类导出都只处理当前页；笔记本级 Markdown 导出留待后续里程碑。
+- 失败返回 EXPORT_FAILED（Markdown 目录导出可能保留已写文件，提示目标目录可能不完整）；HTML 写入失败不修改原文件。
 
 ### 5.13 原子写入
 
@@ -775,7 +774,7 @@ v0.1 只导出 Markdown 包。
 - 冲突返回 CONFLICT_EXTERNAL_CHANGE，前端重新读取磁盘版本，提供三个选项：重新加载（丢弃本地）、覆盖保存（force = true）、另存为副本（新建页）。
 - 禁止默认覆盖；禁止只比较文件大小。
 - 外部删除：保存时目标不存在则提示「文件已被移除」，允许另存为副本。
-- 外部编辑的页在树上标 dirty-external 圆点，获焦时提示。
+- 外部编辑的页在页面列表上标 dirty-external 圆点，获焦时提示。
 
 ### 5.15 trash
 
@@ -836,6 +835,14 @@ meta.json：
 - 中文、日文、韩文、emoji 名称必须有单测覆盖；不允许使用任何 ANSI Win32 API 读写文件名。
 - 隐藏 .sujian：尝试设置 FILE_ATTRIBUTE_HIDDEN，失败仅记录日志，不影响功能。
 
+### 5.18 工作区备份与恢复
+
+- 备份把整个工作区写成 zip，包含 .sujian、笔记本/分区元数据、页面、历史与回收站；排除可重建的 index.db、index.db-wal、index.db-shm 与 .sujian-tmp-* 临时文件。
+- 备份目标必须是工作区之外的已存在文件夹；文件名「<工作区名>-备份-YYYYMMDD-HHMM.zip」，重名追加 (2)。备份期间持有写锁，避免遍历到半写入文件。
+- 恢复前校验 zip：条目数 ≤ 200000、解压总量 ≤ 8 GiB、拒绝路径穿越与符号链接、必须包含 .sujian/workspace.json；目标文件夹必须为空，或本身已是素笺工作区（含 workspace.json），否则拒绝。
+- 恢复目标不能位于当前打开的工作区内；恢复过程覆盖同名文件，不删除目标中的其他文件，随后删除旧索引并调用 workspace::open 切换工作区。UI 在选择 zip、选择目标之后再弹一次覆盖确认，取消不写入。
+- 备份不加密。zip 可能含历史版本与回收站中的内容；分享备份前应自行检查。
+
 
 ## 6. 交互规范
 
@@ -844,16 +851,16 @@ meta.json：
 | 快捷键 | 作用范围 | 行为 |
 | --- | --- | --- |
 | Ctrl+N | 全局 | 在当前分区新建页；焦点在笔记本上则建到「未分区」；无工作区时先选择工作区 |
-| F2 | 树 / 页签 | 重命名当前焦点节点或当前页；页改 title，笔记本/分区改 name |
+| F2 | 页面列表 | 重命名当前页；页改 title，文件名同步 |
 | Ctrl+K | 全局 | 打开快速切换：最近访问 10 页 + 最近修改 10 页，可按标题、路径、拼音首字母匹配 |
 | Ctrl+S | 全局 | 立即保存当前页，忽略防抖，显示「已保存」 |
 | Ctrl+Shift+F | 全局 | 打开全局搜索面板并聚焦输入框 |
 | Ctrl+W | 全局 | 关闭当前页签；脏页先保存 |
 | Ctrl+Tab / Ctrl+Shift+Tab | 全局 | 下一个 / 上一个页签 |
-| Enter | 树 | 打开选中项；分区展开/折叠 |
-| ↑ / ↓ | 树 | 移动焦点 |
-| ← / → | 树 | 折叠 / 展开 |
-| Delete | 树 | 删除选中节点，进入二次确认 |
+| Enter | 分区页签 | 打开当前分区 |
+| ↑ / ↓ | 页面列表 | 移动焦点并打开页面 |
+| Home / End | 页面列表 | 跳到第一页 / 最后一页 |
+| Delete | 页面列表 | 删除选中页，进入二次确认 |
 | Esc | 全局 | 关闭菜单/浮层；块全屏时退出全屏；搜索面板或快速切换打开时关闭 |
 | Ctrl+B / Ctrl+I | 编辑器 | 加粗 / 斜体 |
 | Ctrl+Z / Ctrl+Shift+Z | 编辑器 | 撤销 / 重做 |
@@ -874,6 +881,7 @@ meta.json：
 | 彻底删除回收站条目 | 「此操作不可撤销」 | 输入「删除」才启用按钮 |
 | 清空回收站 | 显示条目数与占用空间 | 输入「删除」才启用按钮 |
 | 覆盖外部修改 | 展示磁盘修改时间与本地修改时间，默认「重新加载」 | 选择「覆盖保存」后再确认一次 |
+| 从备份恢复工作区 | 说明同名文件会被覆盖并切换工作区 | 选择 zip 与目标文件夹后，按钮「开始恢复」 |
 | 关闭窗口且有未保存内容 | 先自动保存；失败才弹窗 | 「放弃修改并关闭」需再次确认 |
 
 文案示例（必须出现在 UI 中，不得临时改写）：
@@ -900,11 +908,15 @@ meta.json：
 - 输入后续字符进行过滤；↑↓ 选择，Enter 执行，Esc 关闭；选中后删除触发用的 /。
 - 中文输入法下若 / 被吞掉，不强行拦截按键，允许用户切换输入法后再触发。
 
-树右键菜单：
+导航采用三段式：左侧笔记本图标栏 → 顶部分区页签 → 页面列表，不使用文件夹树。
 
-- 打开、重命名（F2）、新建页（分区/笔记本）、新建分区（笔记本）、移动到…（页）、上移、下移、在资源管理器中显示、删除。
-- 「移动到…」用对话框选择目标分区，禁止拖拽。
-- 笔记本节点不提供「移动到…」。
+导航区右键菜单：
+
+- 笔记本栏：新建分区、新建页面、上移 / 下移、重命名、删除。
+- 分区页签：新建页面、上移 / 下移、重命名、删除。
+- 页面列表：重命名（F2）、上移 / 下移、移动到分区…、复制路径、导出 Markdown/HTML/PDF、删除。
+- 页面列表支持在同一分区内拖拽排序；跨分区只能用「移动到分区…」对话框，防止拖错层级。
+- 笔记本与分区不提供拖拽移动。
 
 快速切换（Ctrl+K）：
 
@@ -936,8 +948,8 @@ meta.json：
 ### 6.5 空状态与错误
 
 - 无工作区：欢迎页，三个按钮「新建工作区」「打开文件夹」「最近的笔记」。
-- 空笔记本：「这个笔记本还没有分区」+ 「新建分区」。
-- 空分区：「还没有页面」+ 「Ctrl+N 新建」。
+- 空笔记本：「还没有分区」+「在顶部的分区栏新建一个分区」。
+- 空分区：「这个分区还没有页面」+「新建页面」；Ctrl+N 同样可用。
 - 搜索无结果：「没有找到“关键词”」+ 提示「试试更短的关键词」。
 - 回收站为空：「回收站是空的」。
 - 页面损坏：正文位置显示错误卡片，包含原因与「复制详情」，正文原文件不被修改。
@@ -947,7 +959,8 @@ meta.json：
 
 ### 6.6 键盘与可访问性
 
-- 树使用 role=tree / treeitem，带 aria-expanded、aria-selected、aria-level；焦点移动用 roving tabindex。
+- 笔记本栏使用 button + aria-current；分区使用 role=tablist / tab + aria-selected；页面列表使用 role=listbox / option + aria-selected。
+- 页面列表保持容器焦点，用 ↑ / ↓ / Home / End 移动选中项，不把每个页面做成独立 Tab 停靠点。
 - 所有图标按钮必须有 aria-label；纯装饰图标 aria-hidden。
 - 对话框使用 Radix Dialog，自动焦点陷阱、Esc 关闭、关闭后焦点回到触发元素。
 - 焦点可见：统一 focus-visible ring，不允许 outline: none。
@@ -1069,10 +1082,10 @@ pub struct StorageError {
 
 ### 7.8 日志
 
-- tracing 写文件：%LOCALAPPDATA%\com.sujian.app\logs\sujian.log，按天滚动，保留 7 天。
-- 字段：command、rel_path、duration_ms、error_code、page_id。
-- 禁止记录正文、标签内容、图片二进制；只记大小与哈希前缀。
-- 开发模式同时输出到控制台；release 关闭控制台输出。
+- 使用 tauri-plugin-log 建立应用级日志（LogDir，文件名 sujian），再用 WorkspaceLogger 包装：log::info 及以上同时写入当前工作区的 .sujian/logs/sujian-YYYY-MM-DD.log。工作区切换后自动跟随新根目录，切换前仍写旧工作区。
+- 工作区日志保留 7 天：打开工作区、打开日志目录及每 6 小时首次写日志时清理过期文件，不按大小滚动。
+- 记录启动版本与配置目录、工作区打开/恢复、备份与导出结果、后台索引重建失败、退出请求等；错误写 warn，不记录正文、标签内容、图片二进制或密码。
+- 开发模式同时输出到 stdout；release 只写文件。设置「关于」页提供「打开日志目录」，调用 open_log_dir 在资源管理器中定位。
 
 ## 8. 性能预算
 
@@ -1090,7 +1103,7 @@ pub struct StorageError {
 | 单次保存 100KB | < 50ms | Rust 侧计时日志 |
 | 打开 500 页工作区（索引可用） | < 800ms | 打点 workspace_open 返回 |
 | 全量重建 500 页 | < 5s | 打点 index_rebuild |
-| 树展开/切换页 | < 100ms | 交互到下一帧 |
+| 笔记本/分区切换、页面列表滚动 | < 100ms | 交互到下一帧 |
 | 搜索（FTS，1 字起） | < 200ms | 输入到结果渲染 |
 | 空闲内存（20 页签） | < 350MB | 任务管理器工作集 |
 | 安装包 | < 40MB | NSIS 产物 |
@@ -1106,11 +1119,11 @@ pub struct StorageError {
 
 - Excalidraw 与 mind-elixir 只允许出现在 blocks 目录的动态 import 中，模块顶层不得 import。
 - lowlight 只注册白名单语言（bash、css、html、javascript、json、markdown、python、rust、sql、typescript、yaml、c），不注册全量。
-- 树不做虚拟滚动；折叠渲染 + React.memo + content-visibility: auto；节点超过 2000 时再评估方案并写 ADR。
+- 页面列表不做虚拟滚动；React.memo + content-visibility: auto；单分区页面超过 2000 时再评估方案并写 ADR。
 - 搜索输入防抖 100ms，并用活动查询键丢弃过期分页结果。
 - 保存按页单飞：同页同时只有一个保存请求；新内容在完成后合并保存。
 - 图片 Blob 缓存上限 50MB，LRU 淘汰并 revoke。
-- 启动时先渲染磁盘树，索引增量同步在后台进行，不阻塞编辑器可用。
+- 启动时先渲染磁盘导航与页面列表，索引增量同步在后台进行，不阻塞编辑器可用。
 - 编辑器内容不进入 React 状态；击键不触发 store 更新，只有脏标记变化才通知。
 - 大纲提取在编辑器更新后 200ms 防抖进行，滚动高亮用 IntersectionObserver，不在 scroll 中同步布局。
 
@@ -1141,13 +1154,15 @@ pub struct StorageError {
 8. 删除页，回收站显示条目、原位置与删除时间；还原到原位置，恢复后图片与脑图仍可用；彻底删除与清空需输入「删除」。
 9. 修改正文并保存，点击历史面板「创建快照」后版本可见；可预览、与当前对比并恢复，恢复前自动备份当前内容。等待 5 分钟后自动保存也应产生快照。
 10. Ctrl+Shift+F 搜索中英文、1 字与多字关键词均能命中；标题命中排在正文命中之前，正文命中按修改时间倒序；点击结果能打开并定位，命中词高亮 2 秒；笔记本/分区/标签筛选与「仅标题」生效。
-11. 导出页面与笔记本，目标目录用 Typora 打开图片正常。
+11. 右键页面分别导出 Markdown、HTML：Markdown 包用 Typora 打开图片正常，HTML 双击用浏览器打开时样式与图片完整；PDF 选择「另存为 PDF」后页数与分页正常。
 12. 删除 index.db 后重启，索引自动重建，搜索正常。
 13. 切换深浅主题并重启，选择保留。
-14. 构建安装包，在干净 Windows 上安装、运行、卸载。
+14. 构建 NSIS 安装包，在干净 Windows 上双击安装（无需管理员，可改目录），启动、新建笔记正常；卸载后用户工作区与 .md 文件仍在。
 15. 页面顶部、属性面板、历史面板与回收站的时间格式一致：今天显示「今天 14:32」，今年显示「3月5日 14:32」，跨年显示「2025年3月5日 14:32」。
 16. Ctrl+K 打开快速切换，最近访问与最近修改各 10 条，输入标题、路径或拼音首字母均可过滤，Enter 打开。
 17. 右栏大纲列出 H1–H4，滚动时当前标题高亮，点击平滑滚动，父级可折叠。
+18. 设置 → 备份与恢复：导出 zip 后，在另一台机器选择空文件夹恢复，笔记、图片、脑图与画板一致；目标非空时被拒绝，确认框取消不写入。
+19. 设置 → 关于：版本、标识、工作区/数据/日志目录正确；「打开日志目录」能定位 .sujian/logs；未签名说明与「检查更新」禁用状态可见。
 
 ### 10.2 完成定义
 

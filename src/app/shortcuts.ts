@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 interface ShortcutHandlers {
+  onNewPage: () => void;
   onToggleSidebar: () => void;
   onOpenSearch: () => void;
   onOpenPalette: () => void;
@@ -20,6 +21,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function useGlobalShortcuts({
+  onNewPage,
   onToggleSidebar,
   onOpenSearch,
   onOpenPalette,
@@ -33,6 +35,12 @@ export function useGlobalShortcuts({
 
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
+
+      if (modifier && !event.altKey && !event.shiftKey && key === "n") {
+        event.preventDefault();
+        onNewPage();
+        return;
+      }
 
       if (modifier && !event.altKey && !event.shiftKey && key === "b") {
         if (isEditableTarget(event.target)) {
@@ -62,5 +70,11 @@ export function useGlobalShortcuts({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCloseOverlay, onOpenPalette, onOpenSearch, onToggleSidebar]);
+  }, [
+    onCloseOverlay,
+    onNewPage,
+    onOpenPalette,
+    onOpenSearch,
+    onToggleSidebar,
+  ]);
 }

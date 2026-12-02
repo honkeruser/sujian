@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
 use serde::Deserialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::model::{
-    AppStateView, DrawFile, DrawSaved, HistoryEntry, HistoryPreview, MindmapFile, MindmapSaved,
-    IndexStatusView, NodeKind, NodeRef, NotebookNode, PageContent, PageMeta, SearchResult, TrashEntry,
-    WorkspaceInfo, WorkspaceSettings, WorkspaceSettingsPatch,
+    AppInfo, AppSettingsView, AppStateView, DrawFile, DrawSaved, HistoryEntry, HistoryPreview,
+    IndexStatusView, MindmapFile, MindmapSaved, NodeKind, NodeRef, NotebookNode, PageContent,
+    PageMeta, SearchResult, TrashEntry, WorkspaceInfo, WorkspaceSettings, WorkspaceSettingsPatch,
 };
 use crate::storage::app_state::{self, AppState};
 use crate::storage::error::StorageError;
 use crate::storage::index::SearchFilters;
-use crate::storage::{assets, export, fs_repo, history, trash, workspace, Storage};
+use crate::storage::{assets, backup, export, fs_repo, history, trash, workspace, Storage};
 
 async fn run_blocking<T, F>(task: F) -> Result<T, StorageError>
 where
@@ -31,6 +31,15 @@ fn clean_filter(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+fn prepare_workspace_logs(state: &State<'_, AppState>, info: &WorkspaceInfo) {
+    if let Ok(storage) = acquire(state) {
+        if let Err(err) = crate::logging::ensure_workspace_log_dir(storage.root()) {
+            log::warn!("failed to prepare workspace logs: {err}");
+        }
+    }
+    log::info!("workspace opened at {}", info.path);
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -58,10 +67,184 @@ fn start_index_rebuild_if_needed(app: AppHandle, state: &State<'_, AppState>) {
             let _ = emitter.emit("index-status", status);
         });
         if let Err(err) = result {
-            eprintln!("sujian: background index rebuild failed: {err}");
+            log::warn!("background index rebuild failed: {err}");
         }
         storage.finish_background_rebuild();
     });
+}
+
+fn open_directory(path: &std::path::Path) -> Result<(), StorageError> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| StorageError::io(Some(path), &err))
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| StorageError::io(Some(path), &err))
+    }
+}
+
+#[tauri::command]
+pub async fn app_settings_get(state: State<'_, AppState>) -> Result<AppSettingsView, StorageError> {
+    let inner = AppState::shared(state.inner());
+    run_blocking(move || app_state::app_settings(&inner)).await
+}
+
+#[tauri::command]
+pub async fn app_settings_update(
+    state: State<'_, AppState>,
+    minimize_to_tray: Option<bool>,
+) -> Result<AppSettingsView, StorageError> {
+    let inner = AppState::shared(state.inner());
+    run_blocking(move || app_state::update_app_settings(&inner, minimize_to_tray)).await
+}
+
+#[tauri::command]
+pub async fn app_info(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AppInfo, StorageError> {
+    let inner = AppState::shared(state.inner());
+    run_blocking(move || {
+        let (workspace_path, data_dir, log_dir) = match app_state::current(&inner) {
+            Ok(storage) => {
+                let root = storage.root().to_path_buf();
+                (
+                    Some(crate::fsx::winpath::display_path(&root)),
+                    Some(crate::fsx::winpath::display_path(&root.join(".sujian"))),
+                    Some(crate::fsx::winpath::display_path(
+                        &crate::logging::workspace_log_dir(&root),
+                    )),
+                )
+            }
+            Err(_) => (None, None, None),
+        };
+        Ok(AppInfo {
+            version: app.package_info().version.to_string(),
+            name: app.package_info().name.clone(),
+            identifier: app.config().identifier.clone(),
+            license: "未声明".to_string(),
+            workspace_path,
+            data_dir,
+            log_dir,
+            config_dir: crate::fsx::winpath::display_path(&inner.config_dir),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || {
+        let meta = storage.root().join(".sujian");
+        std::fs::create_dir_all(&meta).map_err(|err| StorageError::io(Some(&meta), &err))?;
+        open_directory(&meta)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_log_dir(state: State<'_, AppState>) -> Result<(), StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || {
+        let dir = crate::logging::ensure_workspace_log_dir(storage.root()).map_err(|err| {
+            StorageError::io(
+                Some(&crate::logging::workspace_log_dir(storage.root())),
+                &err,
+            )
+        })?;
+        open_directory(&dir)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn window_hide_to_tray(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+pub fn window_show(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn app_exit(app: AppHandle) {
+    log::info!("application exit requested");
+    app.exit(0);
+}
+
+#[tauri::command]
+pub async fn backup_export(
+    state: State<'_, AppState>,
+    dest_dir: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    let result = run_blocking(move || backup::export_workspace(&storage, &dest_dir)).await;
+    match &result {
+        Ok(path) => log::info!("workspace backup written to {path}"),
+        Err(err) => log::warn!("workspace backup failed: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn backup_restore(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    zip_path: String,
+    dest_dir: String,
+) -> Result<WorkspaceInfo, StorageError> {
+    let inner = AppState::shared(state.inner());
+    let result = run_blocking(move || backup::restore_workspace(&inner, &zip_path, &dest_dir)).await;
+    match &result {
+        Ok(info) => log::info!("workspace restored to {}", info.path),
+        Err(err) => log::warn!("workspace restore failed: {err}"),
+    }
+    let info = result?;
+    start_index_rebuild_if_needed(app, &state);
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn page_export_html(
+    state: State<'_, AppState>,
+    rel_path: String,
+    dest_path: String,
+    html: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    let result =
+        run_blocking(move || export::export_html(&storage, &rel_path, &dest_path, &html)).await;
+    match &result {
+        Ok(path) => log::info!("page HTML exported to {path}"),
+        Err(err) => log::warn!("page HTML export failed: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn asset_svg_read(
+    state: State<'_, AppState>,
+    rel_path: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || export::read_svg_asset(&storage, &rel_path)).await
 }
 
 #[tauri::command]
@@ -78,6 +261,7 @@ pub async fn workspace_open(
 ) -> Result<WorkspaceInfo, StorageError> {
     let inner = AppState::shared(state.inner());
     let info = run_blocking(move || workspace::open(&inner, &path)).await?;
+    prepare_workspace_logs(&state, &info);
     start_index_rebuild_if_needed(app, &state);
     Ok(info)
 }
@@ -91,6 +275,7 @@ pub async fn workspace_create(
 ) -> Result<WorkspaceInfo, StorageError> {
     let inner = AppState::shared(state.inner());
     let info = run_blocking(move || workspace::create(&inner, &path, name)).await?;
+    prepare_workspace_logs(&state, &info);
     start_index_rebuild_if_needed(app, &state);
     Ok(info)
 }

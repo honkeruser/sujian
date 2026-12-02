@@ -52,7 +52,6 @@ import {
   imageAltFromFile,
   saveImageFile,
 } from "../../editor/image-assets";
-import { destroyCurrentWindow, onWindowCloseRequested } from "../../lib/window";
 import { emitPageSaved } from "../../lib/page-events";
 import type { OutlineHeading } from "../outline/outline-model";
 import {
@@ -952,49 +951,6 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       window.addEventListener("keydown", handler, true);
       return () => window.removeEventListener("keydown", handler, true);
     }, [togglePreview, toggleSource]);
-
-    useEffect(() => {
-      let unlisten: (() => void) | null = null;
-      let disposed = false;
-      let registration: Promise<() => void>;
-      try {
-        registration = onWindowCloseRequested(async (request) => {
-          if (closingRef.current) {
-            request.preventDefault();
-            return;
-          }
-          closingRef.current = true;
-          request.preventDefault();
-          const saved = await flushRef.current();
-          if (!saved) {
-            closingRef.current = false;
-            return;
-          }
-          try {
-            await destroyCurrentWindow();
-          } catch {
-            closingRef.current = false;
-          }
-        });
-      } catch {
-        return;
-      }
-      void registration
-        .then((stop) => {
-          if (disposed) {
-            stop();
-          } else {
-            unlisten = stop;
-          }
-        })
-        .catch(() => {
-          // Running outside Tauri (for example in a browser preview).
-        });
-      return () => {
-        disposed = true;
-        unlisten?.();
-      };
-    }, []);
 
     const revealMatch = useCallback((term: string): boolean => {
       const current = editorRef.current;
