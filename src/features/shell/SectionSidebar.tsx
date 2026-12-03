@@ -9,7 +9,6 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   ContextMenu,
@@ -28,7 +27,7 @@ type SectionDialog =
   | { mode: "rename"; section: SectionNode }
   | null;
 
-export function SectionTabs() {
+export function SectionSidebar() {
   const notebooks = useTreeStore((state) => state.notebooks);
   const status = useTreeStore((state) => state.status);
   const activeNotebookPath = useTreeStore((state) => state.activeNotebookPath);
@@ -76,47 +75,61 @@ export function SectionTabs() {
   }
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-3">
-      {status === "loading" || status === "idle" ? (
-        <span className="text-xs text-tertiary">{t("tree.loading")}</span>
-      ) : null}
+    <aside
+      aria-label={t("nav.sections")}
+      className="flex h-full w-52 shrink-0 flex-col border-r border-line bg-surface-2"
+    >
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-tertiary">
+          {t("nav.sections")}
+        </span>
+        <button
+          type="button"
+          title={t("tree.newSection")}
+          aria-label={t("tree.newSection")}
+          disabled={!notebook || status !== "ready"}
+          onClick={() => setDialog({ mode: "create" })}
+          className="flex h-6 w-6 items-center justify-center rounded text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Plus size={15} aria-hidden="true" />
+        </button>
+      </div>
 
-      {status === "error" ? (
-        <>
-          <span className="text-xs text-tertiary">{t("tree.loadFailed")}</span>
-          <Button size="sm" variant="ghost" onClick={() => void reload()}>
-            {t("tree.retry")}
-          </Button>
-        </>
-      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {status === "loading" || status === "idle" ? (
+          <p className="px-2 py-3 text-[11px] text-tertiary">{t("tree.loading")}</p>
+        ) : null}
 
-      {status === "ready" && !notebook ? (
-        <>
-          <BookOpen size={14} className="text-tertiary" aria-hidden="true" />
-          <span className="text-xs text-secondary">{t("tree.emptyNotebooks")}</span>
-          <span className="text-[11px] text-tertiary">
-            {t("nav.emptyNotebooksHint")}
-          </span>
-        </>
-      ) : null}
-
-      {status === "ready" && notebook ? (
-        <>
-          <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-tertiary">
-            <BookOpen size={14} aria-hidden="true" />
-            <span className="max-w-[120px] truncate">{notebook.name}</span>
+        {status === "error" ? (
+          <div className="flex flex-col items-center px-2 py-4 text-center">
+            <p className="text-[11px] leading-5 text-tertiary">
+              {t("tree.loadFailed")}
+            </p>
+            <button
+              type="button"
+              onClick={() => void reload()}
+              className="mt-2 rounded-md border border-line px-2 py-1 text-[11px] text-secondary hover:bg-subtle hover:text-primary"
+            >
+              {t("tree.retry")}
+            </button>
           </div>
-          <div className="h-4 w-px shrink-0 bg-line" aria-hidden="true" />
+        ) : null}
 
-          <div
-            role="tablist"
-            aria-label={t("nav.sections")}
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
-          >
+        {status === "ready" && !notebook ? (
+          <div className="flex flex-col items-center px-2 py-6 text-center">
+            <BookOpen size={20} className="text-tertiary" aria-hidden="true" />
+            <p className="mt-2 text-[11px] leading-5 text-tertiary">
+              {t("tree.emptyNotebooks")}
+            </p>
+          </div>
+        ) : null}
+
+        {status === "ready" && notebook ? (
+          <>
             {notebook.sections.length === 0 ? (
-              <span className="px-1 text-xs text-tertiary">
+              <p className="px-2 py-3 text-center text-[11px] leading-5 text-tertiary">
                 {t("tree.emptySections")}
-              </span>
+              </p>
             ) : null}
 
             {notebook.sections.map((item) => {
@@ -125,25 +138,32 @@ export function SectionTabs() {
                 <button
                   key={item.relPath}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-current={active ? "true" : undefined}
                   title={item.name}
                   onClick={() => selectSection(item.relPath)}
-                  onDoubleClick={() => setDialog({ mode: "rename", section: item })}
+                  onDoubleClick={() =>
+                    setDialog({ mode: "rename", section: item })
+                  }
                   onContextMenu={(event) => openMenu(event, item)}
                   className={cn(
-                    "relative flex h-8 shrink-0 items-center gap-2 rounded-md border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40",
+                    "relative mb-0.5 flex h-9 w-full items-center gap-2 rounded-lg border px-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40",
                     active
-                      ? "border-line bg-surface font-medium text-primary shadow-sm"
+                      ? "border-seal/30 bg-surface text-primary shadow-sm"
                       : "border-transparent text-secondary hover:bg-subtle hover:text-primary",
                   )}
                 >
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-seal"
+                    />
+                  ) : null}
                   <span
                     aria-hidden="true"
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
                     style={{ backgroundColor: sectionColor(item.id) }}
                   />
-                  <span className="max-w-[150px] truncate">{item.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
                   {item.broken ? (
                     <AlertTriangle
                       size={12}
@@ -151,22 +171,24 @@ export function SectionTabs() {
                       className="shrink-0 text-seal"
                     />
                   ) : null}
+                  <span className="shrink-0 text-[10px] text-tertiary">
+                    {item.pages.length}
+                  </span>
                 </button>
               );
             })}
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setDialog({ mode: "create" })}
-            title={t("tree.newSection")}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-tertiary transition-colors hover:bg-subtle hover:text-primary"
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>{t("tree.newSection")}</span>
-          </button>
-        </>
-      ) : null}
+            <button
+              type="button"
+              onClick={() => setDialog({ mode: "create" })}
+              className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-line px-2.5 text-left text-xs text-tertiary transition-colors hover:border-seal/40 hover:bg-subtle hover:text-primary"
+            >
+              <Plus size={15} aria-hidden="true" />
+              <span>{t("tree.newSection")}</span>
+            </button>
+          </>
+        ) : null}
+      </div>
 
       <ContextMenu
         open={menu !== null}
@@ -252,7 +274,11 @@ export function SectionTabs() {
 
       <PromptDialog
         open={dialog !== null}
-        title={dialogSection ? t("nav.renameSectionTitle") : t("nav.createSectionTitle")}
+        title={
+          dialogSection
+            ? t("nav.renameSectionTitle")
+            : t("nav.createSectionTitle")
+        }
         description={
           dialogSection || !notebook
             ? undefined
@@ -300,6 +326,7 @@ export function SectionTabs() {
           }
         }}
       />
-    </div>
+    </aside>
   );
 }
+

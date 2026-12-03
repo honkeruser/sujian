@@ -14,8 +14,6 @@ import type { RevealRequest } from "../search/search-types";
 
 interface PageViewProps {
   page: PageNode | null;
-  notebookName: string | null;
-  sectionName: string | null;
   focusToken: number;
   reloadToken: number;
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
@@ -36,8 +34,6 @@ interface PageViewProps {
 
 export function PageView({
   page,
-  notebookName,
-  sectionName,
   focusToken,
   reloadToken,
   registerFlush,
@@ -232,16 +228,6 @@ export function PageView({
 
   return (
     <div className="sujian-page mx-auto flex min-h-full w-full flex-col px-6 py-8">
-      <div className="mb-1 flex items-center gap-1.5 text-[11px] text-tertiary">
-        {notebookName ? <span>{notebookName}</span> : null}
-        {sectionName ? (
-          <>
-            <span aria-hidden="true">/</span>
-            <span>{sectionName}</span>
-          </>
-        ) : null}
-      </div>
-
       <input
         ref={titleRef}
         value={draft}

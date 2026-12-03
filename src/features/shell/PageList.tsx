@@ -556,17 +556,18 @@ export function PageList() {
         </div>
         <button
           type="button"
-          title={t("tree.newPage")}
-          aria-label={t("tree.newPage")}
+          title={t("pageList.addPage")}
+          aria-label={t("pageList.addPage")}
           disabled={!section}
           onClick={() => {
             if (section) {
               void createPage(section.relPath);
             }
           }}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Plus size={16} aria-hidden="true" />
+          <Plus size={14} aria-hidden="true" />
+          <span>{t("pageList.addPage")}</span>
         </button>
       </div>
 
