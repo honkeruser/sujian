@@ -1,71 +1,152 @@
-# Sujian 素笺
+<p align="center">
+  <img src="app-icon.png" width="88" alt="Sujian icon" />
+</p>
 
-Sujian is a local-first Markdown notes app for Windows. A workspace is just a folder: notes are plain `.md` files, and images, mind maps and drawings live beside them. No account, no network calls while writing.
+<h1 align="center">Sujian 素笺</h1>
 
-Current version: **0.1.0** (unsigned, no auto-update).
+<p align="center">A local-first Markdown notes app for Windows</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · English
+</p>
+
+Sujian turns an ordinary folder into your notebook. Notebooks and sections are folders, every page is a plain Markdown file, and images, mind maps and drawings live beside them. No account, no cloud, no telemetry; writing works offline.
+
+Current version: **0.2.0** (unsigned installer, no auto-update yet).
+
+## Screenshots
+
+![Sujian main window](docs/screenshots/main.png)
+
+| Editor | Appearance |
+| --- | --- |
+| <img src="docs/screenshots/editor.png" width="420" alt="Editor" /> | <img src="docs/screenshots/appearance.png" width="420" alt="Appearance" /> |
+
+| Mind map block | Drawing block |
+| --- | --- |
+| <img src="docs/screenshots/mindmap.png" width="420" alt="Mind map block" /> | <img src="docs/screenshots/draw.png" width="420" alt="Drawing block" /> |
+
+## Features
+
+- **File over app**: page content is stored only as Markdown. `index.db` is a rebuildable cache; delete it and Sujian rebuilds the index on the next launch.
+- **Local-first**: no account, no cloud sync, no telemetry; writing does not require a network connection.
+- **Three-level structure**: notebook → section → page, with create, rename, reorder within a section, move between sections, and trash.
+- **WYSIWYG editing**: a TipTap-based Markdown editor with headings, lists, tasks, quotes, code blocks, tables, images, links, highlights and more.
+- **Mind maps and drawings**: custom `sujian:mindmap` and `sujian:draw` blocks, loaded on demand and stored as workspace assets.
+- **Search and quick switch**: SQLite FTS5 full-text search with single-character Chinese queries; `Ctrl+K` switches pages by title, path or pinyin initials.
+- **Outline, history and trash**: H1–H4 outline, automatic snapshots, line-level diff and restore, and a 30-day trash.
+- **Export and backup**: export the current page as a Markdown bundle, standalone HTML or PDF via the system print dialog; export and restore the whole workspace as a zip from Settings.
+- **Quiet appearance**: four themes (Light, Dark, Paper, Follow system) with adjustable font, size, line width, line height, corner radius and UI density.
 
 ## Install
 
 Requires Windows 10 1809+ or Windows 11, x64, and WebView2 Runtime.
 
-1. Run `素笺_0.1.0_x64-setup.exe`.
-2. The installer installs for the current user by default, needs no administrator rights, and lets you choose the install folder.
-3. If WebView2 is missing, the installer offers to download it; that step needs a network connection.
-4. The build is not code-signed. If SmartScreen appears, choose "More info" → "Run anyway".
-5. Launch "素笺" from the Start menu or the desktop shortcut.
+Download from the repository Releases page:
+
+- `素笺_0.2.0_x64-setup.exe`: installer, per-user install, no administrator rights required.
+- `素笺_0.2.0_x64-portable.exe`: portable build, no installation required.
+
+If no release is available yet, build from source as described below.
+
+The installer is not code-signed. If SmartScreen appears, choose **More info** → **Run anyway**.
 
 Uninstalling removes program files but leaves your workspace folder and its `.md` files untouched.
 
 ## First run
 
-Choose "New workspace" or "Open folder". Sujian creates a hidden `.sujian` folder for the index, history, trash, logs and attachments; note bodies stay as Markdown files in the workspace.
+1. Choose **New workspace** or **Open folder**.
+2. Sujian creates a hidden `.sujian` folder for the index, history, trash, logs and assets.
+3. The left pane is the notebook/section/page tree, the center is the editor, and the right pane shows the outline and properties.
+4. Shortcuts: `Ctrl+K` quick switch, `Ctrl+Shift+F` search, `Ctrl+S` save now, `Ctrl+N` new page, `F2` rename.
 
-- `Ctrl+K` quick switch, `Ctrl+Shift+F` search, `Ctrl+S` save now, `Ctrl+N` new page.
-- The page context menu exports Markdown, a standalone HTML file, or PDF through the system print dialog ("Save as PDF").
-- Closing the window exits after flushing unsaved edits. Enable "Minimize to tray" in Settings → Window if you prefer the tray; the tray "Quit" command flushes and exits.
+A workspace looks roughly like this:
 
-## Data, backup and logs
+```text
+My notes/
+├─ .sujian/              # index, history, trash, assets and logs
+├─ Work/
+│  ├─ notebook.json
+│  └─ Project/
+│     ├─ section.json
+│     └─ Meeting notes.md
+└─ Life/
+   └─ notebook.json
+```
 
-- Workspace: the folder you choose; manage it with Explorer, Git or any editor.
-- App state: `%APPDATA%\com.sujian.desktop\state.json` (recent workspaces and window preferences only).
-- Workspace logs: `<workspace>\.sujian\logs\sujian-YYYY-MM-DD.log`, kept for 7 days.
-- Backup: Settings → Backup & Restore writes a zip with notes, assets, history and trash, excluding the rebuildable `index.db`. Restore into an empty folder on another machine; Sujian asks for confirmation and then switches to the restored workspace.
+`.sujian/index.db` can be deleted safely; Sujian rescans the workspace and rebuilds the index on the next launch. Page text is never stored in the database.
 
 ## Build from source
 
-Requires Node.js 20+, pnpm, stable Rust with the MSVC toolchain, and WebView2.
+Requires Node.js 20+, pnpm, stable Rust with the MSVC toolchain, Visual Studio Build Tools with the Desktop development with C++ workload, and WebView2.
 
 ```bash
+git clone https://gitee.com/hongkerrabbit/sujian.git
+cd sujian
 pnpm install
+pnpm tauri dev
+```
+
+Build the installer:
+
+```bash
 pnpm tauri build
 ```
 
-The installer is written to `src-tauri/target/release/bundle/nsis/`. For development use `pnpm tauri dev`.
+Output: `src-tauri/target/release/bundle/nsis/`.
 
-Before building, run:
+Before submitting changes, run:
 
 ```bash
 pnpm typecheck
+pnpm test
 pnpm build
-cargo check --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+```
+
+## Tech stack
+
+- Desktop shell: Tauri 2
+- Frontend: React 18, TypeScript, Vite, Tailwind CSS, Zustand
+- Editor: TipTap 2 / ProseMirror, CodeMirror 6, markdown-it
+- Mind maps: mind-elixir
+- Drawings: Excalidraw
+- Backend: Rust, SQLite (FTS5)
+
+## Project layout
+
+```text
+src/                React frontend
+src-tauri/          Tauri / Rust backend and storage core
+docs/adr/           Architecture decision records
+docs/screenshots/   README screenshots
+public/             Static assets (Excalidraw fonts and locales, etc.)
+tests/              Markdown round-trip fixtures
 ```
 
 ## Known limitations
 
-- The installer is unsigned (SmartScreen warning) and there is no update server; "Check for updates" is disabled.
-- PDF export uses the WebView print dialog and the system print engine decides pagination.
+- Windows x64 only.
+- The installer is unsigned and there is no update server.
+- PDF export uses the WebView print dialog; the system print engine decides pagination.
 - Only single-page export is supported; notebook-level export is not implemented.
-- Backups are not encrypted. Review history and trash content before sharing a zip.
+- Backup zips are not encrypted. Review history and trash content before sharing one.
 
-## Documentation
+## Contributing
 
-- Product and storage contract: `docs/PROJECT.md`
-- Architecture decisions: `docs/adr/`
-- Roadmap: `docs/ROADMAP.md`
+Issues and pull requests are welcome. Before submitting:
+
+1. Search existing issues to avoid duplicates.
+2. Keep each pull request focused on one problem.
+3. Run the checks listed in **Build from source**.
+4. For changes to data formats or architecture, add a decision record under `docs/adr/`.
 
 ## License
 
-There is no LICENSE file in this repository yet; the About page shows the license as "undeclared".
+This repository does not include a `LICENSE` file yet. Until a license is chosen and added, the content is copyright the author and is not licensed for reuse. If you plan to open source it, add MIT, Apache-2.0 or another suitable license first.
+
+## Acknowledgements
+
+Sujian is built on many excellent open-source projects, including Tauri, React, TipTap, ProseMirror, CodeMirror, Excalidraw, mind-elixir and SQLite. Thanks to their authors and communities.
 

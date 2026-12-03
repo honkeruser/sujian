@@ -4,6 +4,10 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .DS_Store
+Thumbs.db
 .ohmyagent/
 .tmp/
+.preview/
+.monkeyai/
+artifacts/
 
