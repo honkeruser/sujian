@@ -4,23 +4,23 @@
 
 <h1 align="center">Sujian 素笺</h1>
 
-<p align="center">A local-first Markdown notes app for Windows</p>
+<p align="center">A local-first Markdown notes app that turns a folder into your notebook</p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · English
+  <a href="README.md">简体中文</a> · English · <a href="LICENSE">Apache-2.0</a>
 </p>
 
-Sujian turns an ordinary folder into your notebook. Notebooks and sections are folders, every page is a plain Markdown file, and images, mind maps and drawings live beside them. No account, no cloud, no telemetry; writing works offline.
+Sujian is a local-first Markdown notes app for Windows. It turns an ordinary folder into your notebook: notebooks and sections are folders, every page is a plain `.md` file you can open in VS Code, Typora or any other editor, and mind maps, drawings and images live beside them as workspace assets. Everything keeps working offline.
 
-Current version: **0.2.0** (unsigned installer, no auto-update yet).
+Sujian is open source under the [Apache-2.0 license](LICENSE). Current version: **0.2.0** (unsigned installer, no auto-update yet).
 
 ## Screenshots
 
 ![Sujian main window](docs/screenshots/main.png)
 
-| Editor | Appearance |
+| Editor and formatting toolbar | Appearance |
 | --- | --- |
-| <img src="docs/screenshots/editor.png" width="420" alt="Editor" /> | <img src="docs/screenshots/appearance.png" width="420" alt="Appearance" /> |
+| <img src="docs/screenshots/editor.png" width="420" alt="Editor and formatting toolbar" /> | <img src="docs/screenshots/appearance.png" width="420" alt="Appearance" /> |
 
 | Mind map block | Drawing block |
 | --- | --- |
@@ -28,15 +28,15 @@ Current version: **0.2.0** (unsigned installer, no auto-update yet).
 
 ## Features
 
-- **File over app**: page content is stored only as Markdown. `index.db` is a rebuildable cache; delete it and Sujian rebuilds the index on the next launch.
+- **File over app**: page content is stored only as Markdown. `.sujian/index.db` is a rebuildable cache; delete it and Sujian rebuilds the index on the next launch.
 - **Local-first**: no account, no cloud sync, no telemetry; writing does not require a network connection.
-- **Three-level structure**: notebook → section → page, with create, rename, reorder within a section, move between sections, and trash.
-- **WYSIWYG editing**: a TipTap-based Markdown editor with headings, lists, tasks, quotes, code blocks, tables, images, links, highlights and more.
+- **Notebooks, sections and pages**: switch notebooks from the top bar, browse sections on the left, and work with the page list and editor in the center. Create, rename, reorder within a section, move between sections, and restore from trash.
+- **WYSIWYG editing**: a TipTap-based Markdown editor with headings, lists, tasks, quotes, code blocks, tables, images, links and highlights. The top bar provides paragraph styles, bold, italic, strikethrough, inline code, lists and other quick formatting actions.
 - **Mind maps and drawings**: custom `sujian:mindmap` and `sujian:draw` blocks, loaded on demand and stored as workspace assets.
 - **Search and quick switch**: SQLite FTS5 full-text search with single-character Chinese queries; `Ctrl+K` switches pages by title, path or pinyin initials.
 - **Outline, history and trash**: H1–H4 outline, automatic snapshots, line-level diff and restore, and a 30-day trash.
 - **Export and backup**: export the current page as a Markdown bundle, standalone HTML or PDF via the system print dialog; export and restore the whole workspace as a zip from Settings.
-- **Quiet appearance**: four themes (Light, Dark, Paper, Follow system) with adjustable font, size, line width, line height, corner radius and UI density.
+- **Focus and appearance**: a focus mode that hides distractions, four themes (Plain, Ink, Paper, Follow system), and adjustable font, size, line width, line height, corner radius and UI density.
 
 ## Install
 
@@ -57,7 +57,7 @@ Uninstalling removes program files but leaves your workspace folder and its `.md
 
 1. Choose **New workspace** or **Open folder**.
 2. Sujian creates a hidden `.sujian` folder for the index, history, trash, logs and assets.
-3. The left pane is the notebook/section/page tree, the center is the editor, and the right pane shows the outline and properties.
+3. Switch notebooks at the top left. The left column lists sections, the center holds the page list and editor, and the right pane shows the outline, properties and history.
 4. Shortcuts: `Ctrl+K` quick switch, `Ctrl+Shift+F` search, `Ctrl+S` save now, `Ctrl+N` new page, `F2` rename.
 
 A workspace looks roughly like this:
@@ -79,6 +79,8 @@ My notes/
 ## Build from source
 
 Requires Node.js 20+, pnpm, stable Rust with the MSVC toolchain, Visual Studio Build Tools with the Desktop development with C++ workload, and WebView2.
+
+Repository: <https://gitee.com/hongkerrabbit/sujian>
 
 ```bash
 git clone https://gitee.com/hongkerrabbit/sujian.git
@@ -132,6 +134,7 @@ tests/              Markdown round-trip fixtures
 - PDF export uses the WebView print dialog; the system print engine decides pagination.
 - Only single-page export is supported; notebook-level export is not implemented.
 - Backup zips are not encrypted. Review history and trash content before sharing one.
+- The project is evolving quickly; the UI and data formats may keep changing.
 
 ## Contributing
 
@@ -144,9 +147,10 @@ Issues and pull requests are welcome. Before submitting:
 
 ## License
 
-This repository does not include a `LICENSE` file yet. Until a license is chosen and added, the content is copyright the author and is not licensed for reuse. If you plan to open source it, add MIT, Apache-2.0 or another suitable license first.
+This project is licensed under the [Apache License 2.0](LICENSE).
+
+Copyright © 2026 Sujian contributors
 
 ## Acknowledgements
 
 Sujian is built on many excellent open-source projects, including Tauri, React, TipTap, ProseMirror, CodeMirror, Excalidraw, mind-elixir and SQLite. Thanks to their authors and communities.
-
