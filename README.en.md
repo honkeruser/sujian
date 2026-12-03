@@ -2,13 +2,13 @@
 
 Sujian is a local-first Markdown notes app for Windows. A workspace is just a folder: notes are plain `.md` files, and images, mind maps and drawings live beside them. No account, no network calls while writing.
 
-Current version: **0.1.0** (unsigned, no auto-update).
+Current version: **0.2.0** (unsigned, no auto-update).
 
 ## Install
 
 Requires Windows 10 1809+ or Windows 11, x64, and WebView2 Runtime.
 
-1. Run `素笺_0.1.0_x64-setup.exe`.
+1. Run `素笺_0.2.0_x64-setup.exe`.
 2. The installer installs for the current user by default, needs no administrator rights, and lets you choose the install folder.
 3. If WebView2 is missing, the installer offers to download it; that step needs a network connection.
 4. The build is not code-signed. If SmartScreen appears, choose "More info" → "Run anyway".

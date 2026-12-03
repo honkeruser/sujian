@@ -186,7 +186,6 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
     const countTimerRef = useRef<number | null>(null);
     const outlineTimerRef = useRef<number | null>(null);
     const highlightTimerRef = useRef<number | null>(null);
-    const closingRef = useRef(false);
     const formatStateCallbackRef = useRef(onFormatStateChange);
     formatStateCallbackRef.current = onFormatStateChange;
     const formatSignatureRef = useRef("");
