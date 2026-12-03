@@ -4,23 +4,23 @@
 
 <h1 align="center">素笺 sujian</h1>
 
-<p align="center">本地优先的 Windows Markdown 笔记应用</p>
+<p align="center">把文件夹变成笔记本的本地 Markdown 应用</p>
 
 <p align="center">
-  <a href="README.en.md">English</a> · 简体中文
+  <a href="README.en.md">English</a> · 简体中文 · <a href="LICENSE">Apache-2.0</a>
 </p>
 
-素笺把普通文件夹变成你的笔记本：笔记本和分区是目录，每一页都是可以直接用 VS Code、Typora 或其他编辑器打开的 `.md` 文件。脑图、画板和图片作为附件保存在工作区里，断网也能完整使用。
+素笺是一款面向 Windows 的本地优先 Markdown 笔记应用。它把普通文件夹变成笔记本：笔记本和分区是目录，每一页都是可以直接用 VS Code、Typora 或其他编辑器打开的 `.md` 文件；脑图、画板和图片作为附件保存在工作区里，断网也能完整使用。
 
-当前版本：**0.2.0**（安装包未签名，暂未提供自动更新）。
+素笺已经开源，采用 [Apache-2.0](LICENSE) 许可证。当前版本：**0.2.0**（安装包暂未签名，也没有自动更新）。
 
 ## 截图
 
 ![素笺主界面](docs/screenshots/main.png)
 
-| 编辑器 | 外观设置 |
+| 编辑器与格式工具栏 | 外观设置 |
 | --- | --- |
-| <img src="docs/screenshots/editor.png" width="420" alt="编辑器" /> | <img src="docs/screenshots/appearance.png" width="420" alt="外观设置" /> |
+| <img src="docs/screenshots/editor.png" width="420" alt="编辑器与格式工具栏" /> | <img src="docs/screenshots/appearance.png" width="420" alt="外观设置" /> |
 
 | 脑图块 | 画板块 |
 | --- | --- |
@@ -28,15 +28,15 @@
 
 ## 特性
 
-- **文件优先**：正文只保存为 Markdown；`index.db` 只是可重建的索引，删掉后下次启动会自动重建。
+- **文件优先**：正文只保存为 Markdown；`.sujian/index.db` 只是可重建的索引，删掉后下次启动会自动重建。
 - **本地优先**：没有账号、云同步和遥测，写作过程不需要网络。
-- **三级结构**：笔记本 → 分区 → 页面，支持新建、重命名、同一分区内排序、移动到其他分区和回收站。
-- **所见即所得**：基于 TipTap 的 Markdown 编辑器，支持标题、列表、任务、引用、代码块、表格、图片、链接、高亮等常用格式。
+- **笔记本、分区与页面**：顶部切换笔记本，左侧列出分区，中间是页面列表与编辑器；支持新建、重命名、同一分区内排序、跨分区移动和回收站。
+- **所见即所得**：基于 TipTap 的 Markdown 编辑器，支持标题、列表、任务、引用、代码块、表格、图片、链接、高亮等常用格式。顶栏提供段落样式、加粗、斜体、删除线、行内代码、列表等快捷格式操作。
 - **脑图与画板**：`sujian:mindmap` 与 `sujian:draw` 自定义块，编辑器按需加载，内容保存在工作区附件目录。
 - **搜索与快速切换**：SQLite FTS5 全文索引，中文单字即可搜索；`Ctrl+K` 按标题、路径或拼音首字母快速切换页面。
 - **大纲、历史与回收站**：H1–H4 大纲、自动历史快照、行级对比与恢复、30 天回收站。
 - **导出与备份**：当前页可导出 Markdown 包、独立 HTML，或通过系统打印对话框另存为 PDF；设置中可导出/恢复整个工作区 zip。
-- **安静的外观**：素白、墨夜、纸黄与跟随系统四种主题，可调字体、字号、行宽、行高、圆角与界面密度。
+- **专注与外观**：专注模式隐藏干扰；素白、墨夜、纸黄与跟随系统四种主题，可调字体、字号、行宽、行高、圆角与界面密度。
 
 ## 下载与安装
 
@@ -57,7 +57,7 @@
 
 1. 启动后选择「新建工作区」或「打开文件夹」。
 2. 素笺会在工作区中创建隐藏的 `.sujian` 目录，用于保存索引、历史、回收站、日志和附件。
-3. 左侧是笔记本/分区/页面树，中间是编辑器，右侧是大纲与属性。
+3. 顶部左上角切换笔记本；左侧是分区列，中间是页面列表和编辑器，右侧是大纲、属性与历史。
 4. 常用快捷键：`Ctrl+K` 快速切换，`Ctrl+Shift+F` 搜索，`Ctrl+S` 立即保存，`Ctrl+N` 新建页面，`F2` 重命名。
 
 工作区结构大致如下：
@@ -79,6 +79,8 @@
 ## 从源码构建
 
 需要：Node.js 20+、pnpm、Rust stable（MSVC 工具链）、Visual Studio Build Tools（含 C++ 桌面开发负载）、WebView2。
+
+仓库地址：<https://gitee.com/hongkerrabbit/sujian>
 
 ```bash
 git clone https://gitee.com/hongkerrabbit/sujian.git
@@ -132,6 +134,7 @@ tests/               Markdown 往返测试语料
 - PDF 通过 WebView 的系统打印对话框生成，最终分页由系统打印引擎决定。
 - 只支持单页导出，暂不支持整本笔记本导出。
 - 备份 zip 不加密，分享前请检查其中的历史版本与回收站内容。
+- 项目仍在快速迭代，界面与数据格式可能继续调整。
 
 ## 参与贡献
 
@@ -144,9 +147,10 @@ tests/               Markdown 往返测试语料
 
 ## 许可证
 
-本项目尚未添加 `LICENSE` 文件。在选定并添加开源许可证之前，版权归作者所有，仓库内容不构成开源授权。如果计划正式开源，建议先补充 MIT、Apache-2.0 或其他合适的许可证。
+本项目采用 [Apache License 2.0](LICENSE) 许可证。
+
+Copyright © 2026 Sujian contributors
 
 ## 致谢
 
 素笺建立在许多优秀开源项目之上：Tauri、React、TipTap、ProseMirror、CodeMirror、Excalidraw、mind-elixir、SQLite 等。感谢它们的作者与社区。
-
