@@ -3,8 +3,11 @@ import {
   Check,
   Eye,
   EyeOff,
+  Files,
   MoreHorizontal,
+  Search,
   Settings as SettingsIcon,
+  Trash2,
 } from "lucide-react";
 import { THEME_OPTIONS } from "../app/appearance";
 import { cn } from "../lib/format";
@@ -14,12 +17,18 @@ import { useAppearanceStore } from "../stores/appearance-store";
 interface MoreMenuProps {
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  onOpenSearch: () => void;
+  onOpenPalette: () => void;
+  onOpenTrash: () => void;
   onOpenSettings: () => void;
 }
 
 export function MoreMenu({
   inspectorOpen,
   onToggleInspector,
+  onOpenSearch,
+  onOpenPalette,
+  onOpenTrash,
   onOpenSettings,
 }: MoreMenuProps) {
   const [open, setOpen] = useState(false);
@@ -52,6 +61,11 @@ export function MoreMenu({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
+
+  function run(action: () => void) {
+    setOpen(false);
+    action();
+  }
 
   return (
     <div ref={rootRef} className="relative">
@@ -107,10 +121,45 @@ export function MoreMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
-              onToggleInspector();
-              setOpen(false);
-            }}
+            onClick={() => run(onOpenSearch)}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
+          >
+            <Search size={16} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              {t("layout.search")}
+            </span>
+            <span className="shrink-0 text-[10px] text-tertiary">
+              Ctrl Shift F
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(onOpenPalette)}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
+          >
+            <Files size={16} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              {t("layout.quickSwitch")}
+            </span>
+            <span className="shrink-0 text-[10px] text-tertiary">Ctrl K</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(onOpenTrash)}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            <span>{t("trash.title")}</span>
+          </button>
+
+          <div className="my-1 h-px bg-line" />
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(onToggleInspector)}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
           >
             {inspectorOpen ? (
@@ -128,10 +177,7 @@ export function MoreMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onOpenSettings();
-            }}
+            onClick={() => run(onOpenSettings)}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
           >
             <SettingsIcon size={16} aria-hidden="true" />

@@ -1,10 +1,4 @@
-import {
-  ChevronRight,
-  Focus,
-  Minimize2,
-  Network,
-  PenTool,
-} from "lucide-react";
+import { Focus, Minimize2, Network, PenTool } from "lucide-react";
 import { MoreMenu } from "../../components/MoreMenu";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
@@ -13,11 +7,9 @@ import type {
   EditorFormatCommand,
   EditorFormatState,
 } from "../editor/format-commands";
+import { NotebookSwitcher } from "./NotebookSwitcher";
 
 interface TopBarProps {
-  notebookName: string | null;
-  sectionName: string | null;
-  pageTitle: string | null;
   canInsertMindmap: boolean;
   onInsertMindmap: () => void;
   canInsertDraw: boolean;
@@ -26,15 +18,15 @@ interface TopBarProps {
   onToggleFocus: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  onOpenSearch: () => void;
+  onOpenPalette: () => void;
   onOpenSettings: () => void;
+  onOpenTrash: () => void;
   formatState: EditorFormatState;
   onFormatCommand: (command: EditorFormatCommand) => void;
 }
 
 export function TopBar({
-  notebookName,
-  sectionName,
-  pageTitle,
   canInsertMindmap,
   onInsertMindmap,
   canInsertDraw,
@@ -43,53 +35,20 @@ export function TopBar({
   onToggleFocus,
   inspectorOpen,
   onToggleInspector,
+  onOpenSearch,
+  onOpenPalette,
   onOpenSettings,
+  onOpenTrash,
   formatState,
   onFormatCommand,
 }: TopBarProps) {
-  const title = pageTitle?.trim() || t("page.untitled");
-  const hasContext = Boolean(notebookName);
-
   return (
-    <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-app px-4">
-      <nav
-        aria-label={t("nav.breadcrumb")}
-        className="flex min-w-0 max-w-[30%] shrink items-center gap-1.5 text-[13px] text-secondary"
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] text-secondary"
-      >
-        {hasContext ? (
-          <>
-            <span className="min-w-0 truncate">{notebookName}</span>
-            {sectionName ? (
-              <>
-                <ChevronRight
-                  size={16}
-                  className="shrink-0 text-tertiary"
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 truncate">{sectionName}</span>
-              </>
-            ) : null}
-            {pageTitle ? (
-              <>
-                <ChevronRight
-                  size={16}
-                  className="shrink-0 text-tertiary"
-                  aria-hidden="true"
-                />
-                <span
-                  aria-current="page"
-                  className="min-w-0 truncate font-medium text-primary"
-                >
-                  {title}
-                </span>
-              </>
-            ) : null}
-          </>
-        ) : (
-          <span className="font-medium text-primary">{t("app.name")}</span>
-        )}
-      </nav>
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-app px-3">
+      <div className="flex h-full min-w-0 max-w-[260px] shrink items-center">
+        <NotebookSwitcher />
+      </div>
+
+      <div className="h-5 w-px shrink-0 bg-line" aria-hidden="true" />
 
       <div className="flex min-w-0 flex-1 items-center">
         <FormatToolbar state={formatState} onCommand={onFormatCommand} />
@@ -140,6 +99,9 @@ export function TopBar({
         <MoreMenu
           inspectorOpen={inspectorOpen}
           onToggleInspector={onToggleInspector}
+          onOpenSearch={onOpenSearch}
+          onOpenPalette={onOpenPalette}
+          onOpenTrash={onOpenTrash}
           onOpenSettings={onOpenSettings}
         />
       </div>
