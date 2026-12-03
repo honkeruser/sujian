@@ -151,7 +151,7 @@ pub fn is_reserved_name(name: &str) -> bool {
 
 /// Produces a Windows-safe member name from a user-visible title.
 ///
-/// This is the single implementation of the cleaning rules in PROJECT.md 5.5:
+/// This is the single implementation of the file-name cleaning rules:
 /// illegal characters become spaces, whitespace is collapsed, trailing dots and
 /// spaces are removed and reserved device names get an underscore prefix.
 pub fn sanitize_name(raw: &str) -> String {

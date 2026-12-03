@@ -2,11 +2,10 @@
 
 - 状态：已接受
 - 日期：2026-12-02
-- 相关：PROJECT.md §3.2、§3.5、§4.4、§5.8、§5.9、§8.1
 
 ## 背景
 
-M8 要求画板块首屏不加载 Excalidraw、正文只保存 `sujian:draw` fence、卡片显示 SVG 缩略图，并在全屏浮层中编辑原生 `.excalidraw` 场景。Excalidraw 0.18+ 要求 React 19，而项目锁定 React 18.3；因此必须使用 0.17.6，并解决该版本的 UMD 预构建包在 Vite/Tauri 下的资源加载问题。
+画板块要求首屏不加载 Excalidraw、正文只保存 `sujian:draw` fence、卡片显示 SVG 缩略图，并在全屏浮层中编辑原生 `.excalidraw` 场景。Excalidraw 0.18+ 要求 React 19，而项目锁定 React 18.3；因此必须使用 0.17.6，并解决该版本的 UMD 预构建包在 Vite/Tauri 下的资源加载问题。
 
 ## 决策
 

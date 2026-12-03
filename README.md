@@ -1,72 +1,152 @@
-# 素笺 sujian
+<p align="center">
+  <img src="app-icon.png" width="88" alt="素笺图标" />
+</p>
 
-素笺是一款面向 Windows 的本地优先 Markdown 笔记应用。一个文件夹就是一座书房：笔记是普通的 `.md` 文件，脑图、画板和图片放在同一工作区里，断网也能写。
+<h1 align="center">素笺 sujian</h1>
 
-当前版本：**0.2.0**（未代码签名，未启用自动更新）。
+<p align="center">本地优先的 Windows Markdown 笔记应用</p>
 
-## 安装
+<p align="center">
+  <a href="README.en.md">English</a> · 简体中文
+</p>
 
-系统要求：Windows 10 1809+ / Windows 11，x64，已安装或允许安装 WebView2 Runtime。
+素笺把普通文件夹变成你的笔记本：笔记本和分区是目录，每一页都是可以直接用 VS Code、Typora 或其他编辑器打开的 `.md` 文件。脑图、画板和图片作为附件保存在工作区里，断网也能完整使用。
 
-1. 双击 `素笺_0.2.0_x64-setup.exe`。
-2. 安装包默认按当前用户安装，不需要管理员权限，可以在安装向导中修改安装目录。
-3. 如果系统缺少 WebView2，安装器会引导下载安装；这一步需要联网。
-4. 发布包没有代码签名。Windows SmartScreen 可能提示「Windows 已保护你的电脑」，选择「更多信息」→「仍要运行」即可。
-5. 安装完成后从开始菜单或桌面快捷方式启动「素笺」。
+当前版本：**0.2.0**（安装包未签名，暂未提供自动更新）。
 
-卸载会移除程序文件，但不会删除你选择的工作区文件夹和其中的 `.md` 文件。
+## 截图
+
+![素笺主界面](docs/screenshots/main.png)
+
+| 编辑器 | 外观设置 |
+| --- | --- |
+| <img src="docs/screenshots/editor.png" width="420" alt="编辑器" /> | <img src="docs/screenshots/appearance.png" width="420" alt="外观设置" /> |
+
+| 脑图块 | 画板块 |
+| --- | --- |
+| <img src="docs/screenshots/mindmap.png" width="420" alt="脑图块" /> | <img src="docs/screenshots/draw.png" width="420" alt="画板块" /> |
+
+## 特性
+
+- **文件优先**：正文只保存为 Markdown；`index.db` 只是可重建的索引，删掉后下次启动会自动重建。
+- **本地优先**：没有账号、云同步和遥测，写作过程不需要网络。
+- **三级结构**：笔记本 → 分区 → 页面，支持新建、重命名、同一分区内排序、移动到其他分区和回收站。
+- **所见即所得**：基于 TipTap 的 Markdown 编辑器，支持标题、列表、任务、引用、代码块、表格、图片、链接、高亮等常用格式。
+- **脑图与画板**：`sujian:mindmap` 与 `sujian:draw` 自定义块，编辑器按需加载，内容保存在工作区附件目录。
+- **搜索与快速切换**：SQLite FTS5 全文索引，中文单字即可搜索；`Ctrl+K` 按标题、路径或拼音首字母快速切换页面。
+- **大纲、历史与回收站**：H1–H4 大纲、自动历史快照、行级对比与恢复、30 天回收站。
+- **导出与备份**：当前页可导出 Markdown 包、独立 HTML，或通过系统打印对话框另存为 PDF；设置中可导出/恢复整个工作区 zip。
+- **安静的外观**：素白、墨夜、纸黄与跟随系统四种主题，可调字体、字号、行宽、行高、圆角与界面密度。
+
+## 下载与安装
+
+系统要求：Windows 10 1809+ / Windows 11，x64，需要 WebView2 Runtime。
+
+从仓库的 Releases 页面下载：
+
+- `素笺_0.2.0_x64-setup.exe`：安装版，按当前用户安装，无需管理员权限。
+- `素笺_0.2.0_x64-portable.exe`：便携版，无需安装，双击即可运行。
+
+如果还没有发布 Release，可以按下方「从源码构建」自行打包。
+
+安装包没有代码签名，Windows SmartScreen 可能提示「Windows 已保护你的电脑」。选择「更多信息」→「仍要运行」即可。
+
+卸载只会移除程序文件，不会删除你的工作区文件夹和其中的 `.md` 文件。
 
 ## 第一次使用
 
-启动后选择「新建工作区」或「打开文件夹」。素笺会在该文件夹中创建隐藏的 `.sujian` 目录，用来保存索引、历史、回收站、日志和附件；正文仍然是工作区里的 Markdown 文件。
+1. 启动后选择「新建工作区」或「打开文件夹」。
+2. 素笺会在工作区中创建隐藏的 `.sujian` 目录，用于保存索引、历史、回收站、日志和附件。
+3. 左侧是笔记本/分区/页面树，中间是编辑器，右侧是大纲与属性。
+4. 常用快捷键：`Ctrl+K` 快速切换，`Ctrl+Shift+F` 搜索，`Ctrl+S` 立即保存，`Ctrl+N` 新建页面，`F2` 重命名。
 
-- 左侧是笔记本 / 分区 / 页面树，中间是编辑器，右侧是属性与大纲。
-- `Ctrl+K` 快速切换页面，`Ctrl+Shift+F` 搜索，`Ctrl+S` 立即保存，`Ctrl+N` 新建页面。
-- 在页面右键菜单中可以导出 Markdown 包、HTML，或通过系统打印对话框「另存为 PDF」。
-- 默认关闭窗口即退出；可在「设置 → 窗口」中开启「最小化到托盘」。托盘菜单的「退出素笺」会先保存再退出。
+工作区结构大致如下：
 
-## 数据、备份与日志
+```text
+我的笔记/
+├─ .sujian/              # 索引、历史、回收站、附件与日志
+├─ 工作/
+│  ├─ notebook.json
+│  └─ 项目/
+│     ├─ section.json
+│     └─ 会议纪要.md
+└─ 生活/
+   └─ notebook.json
+```
 
-- 工作区：你选择的普通文件夹，可以直接用资源管理器、Git 或其他编辑器管理。
-- 应用配置：`%APPDATA%\com.sujian.desktop\state.json`，只保存最近工作区和窗口偏好。
-- 工作区日志：`<工作区>\.sujian\logs\sujian-YYYY-MM-DD.log`，保留 7 天；设置里有「打开日志目录」。
-- 工作区备份：「设置 → 备份与恢复」导出 zip，包含笔记、附件、历史与回收站，不包含可重建的 `index.db`。在另一台机器上选择空文件夹恢复即可；恢复前会二次确认，并切换到恢复后的工作区。
+`.sujian/index.db` 可以安全删除，下次启动会重新扫描工作区并重建索引。正文不会写入数据库。
 
 ## 从源码构建
 
-需要 Node.js 20+、pnpm、Rust stable（MSVC 工具链）与 WebView2。
+需要：Node.js 20+、pnpm、Rust stable（MSVC 工具链）、Visual Studio Build Tools（含 C++ 桌面开发负载）、WebView2。
 
 ```bash
+git clone https://gitee.com/hongkerrabbit/sujian.git
+cd sujian
 pnpm install
+pnpm tauri dev
+```
+
+构建安装包：
+
+```bash
 pnpm tauri build
 ```
 
-安装包输出到 `src-tauri/target/release/bundle/nsis/`。开发模式使用 `pnpm tauri dev`。
+输出位于 `src-tauri/target/release/bundle/nsis/`。
 
-构建前建议先通过：
+提交前建议运行：
 
 ```bash
 pnpm typecheck
+pnpm test
 pnpm build
-cargo check --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+```
+
+## 技术栈
+
+- 桌面外壳：Tauri 2
+- 前端：React 18、TypeScript、Vite、Tailwind CSS、Zustand
+- 编辑器：TipTap 2 / ProseMirror、CodeMirror 6、markdown-it
+- 脑图：mind-elixir
+- 画板：Excalidraw
+- 后端：Rust、SQLite（FTS5）
+
+## 项目结构
+
+```text
+src/                 React 前端
+src-tauri/           Tauri / Rust 后端与存储内核
+docs/adr/            架构决策记录
+docs/screenshots/    README 截图
+public/              静态资源（Excalidraw 字体与语言包等）
+tests/               Markdown 往返测试语料
 ```
 
 ## 已知限制
 
-- 安装包未签名，SmartScreen 会提示；没有自动更新服务器，关于页的「检查更新」暂为禁用状态。
-- PDF 通过 WebView 打印对话框生成，最终分页由系统打印引擎决定。
-- 当前只支持单页导出 Markdown / HTML / PDF，不支持整本笔记本导出。
-- 备份不加密，分享 zip 前请自行检查其中的历史版本与回收站内容。
+- 目前仅支持 Windows x64。
+- 安装包未签名，且没有自动更新服务器。
+- PDF 通过 WebView 的系统打印对话框生成，最终分页由系统打印引擎决定。
+- 只支持单页导出，暂不支持整本笔记本导出。
+- 备份 zip 不加密，分享前请检查其中的历史版本与回收站内容。
 
-## 文档
+## 参与贡献
 
-- 产品与存储契约：`docs/PROJECT.md`
-- 架构决策：`docs/adr/`
-- 路线图：`docs/ROADMAP.md`
+欢迎提交 Issue 和 Pull Request。提交前请：
 
-## 许可
+1. 先搜索已有 Issue，避免重复。
+2. 保持改动聚焦，一个 PR 只解决一个问题。
+3. 运行上文「提交前建议运行」中的检查。
+4. 涉及数据格式或架构的改动，请同时在 `docs/adr/` 中补充决策记录。
 
-仓库目前没有 LICENSE 文件，发布包「关于」页中的许可状态显示为「未声明」。
+## 许可证
+
+本项目尚未添加 `LICENSE` 文件。在选定并添加开源许可证之前，版权归作者所有，仓库内容不构成开源授权。如果计划正式开源，建议先补充 MIT、Apache-2.0 或其他合适的许可证。
+
+## 致谢
+
+素笺建立在许多优秀开源项目之上：Tauri、React、TipTap、ProseMirror、CodeMirror、Excalidraw、mind-elixir、SQLite 等。感谢它们的作者与社区。
 

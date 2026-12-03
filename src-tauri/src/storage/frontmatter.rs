@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Page metadata stored as YAML frontmatter.
 ///
-/// Field order matches PROJECT.md 5.6: id, title, created, updated, tags, then
+/// Field order is fixed: id, title, created, updated, tags, then
 /// any unknown keys in their original order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Frontmatter {
