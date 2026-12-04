@@ -19,6 +19,7 @@ import { notifyError, notifyInfo } from "../../stores/toast-store";
 import { createEditorExtensions } from "../../editor/extensions";
 import { createMarkdownCodec } from "../../editor/markdown-codec";
 import { MindmapEditor } from "../../blocks/mindmap/MindmapEditor";
+import { MindmapCreateDialog } from "../../blocks/mindmap/MindmapCreateDialog";
 import type { MindmapOpenRequest } from "../../blocks/mindmap/MindmapBlock";
 import { DrawEditor } from "../../blocks/draw/DrawEditor";
 import type { DrawOpenRequest } from "../../blocks/draw/DrawBlock";
@@ -46,6 +47,12 @@ import {
   mindmapToMarkdown,
   normalizeMindmapTitle,
 } from "../../blocks/mindmap/mindmap-model";
+import {
+  createMindmapTheme,
+  layoutDirection,
+  type MindmapLayoutId,
+  type MindmapThemeId,
+} from "../../blocks/mindmap/mindmap-themes";
 import { sujianExtra, type SujianAssetPayload } from "../../editor/sujian-assets";
 import {
   assetExtension,
@@ -136,11 +143,19 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
   ) {
     const mindmapRequestRef = useRef<MindmapOpenRequest | null>(null);
     const mindmapOpenRef = useRef(false);
+    const mindmapInsertAtRef = useRef<number | null>(null);
     const drawRequestRef = useRef<DrawOpenRequest | null>(null);
     const drawOpenRef = useRef(false);
     const overlayFlushRef = useRef<(() => Promise<boolean>) | null>(null);
     const [mindmapRequest, setMindmapRequest] =
       useState<MindmapOpenRequest | null>(null);
+    const [mindmapCreateOpen, setMindmapCreateOpen] = useState(false);
+    const [mindmapDraftTitle, setMindmapDraftTitle] = useState("");
+    const [mindmapDraftLayout, setMindmapDraftLayout] =
+      useState<MindmapLayoutId>("side");
+    const [mindmapDraftTheme, setMindmapDraftTheme] =
+      useState<MindmapThemeId>("sujian");
+    const [mindmapCreating, setMindmapCreating] = useState(false);
     const [drawRequest, setDrawRequest] = useState<DrawOpenRequest | null>(null);
 
     const openMindmap = useCallback((request: MindmapOpenRequest) => {
@@ -364,13 +379,31 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         notifyInfo(t("editor.mindmap.exitPreviewHint"));
         return;
       }
-      const title = normalizeMindmapTitle(meta.title);
-      const insertAt = current.state.selection.from;
+      mindmapInsertAtRef.current = current.state.selection.from;
+      setMindmapDraftTitle(normalizeMindmapTitle(meta.title));
+      setMindmapDraftLayout("side");
+      setMindmapDraftTheme("sujian");
+      setMindmapCreateOpen(true);
+    }, [meta.title]);
+
+    const confirmInsertMindmap = useCallback(async (): Promise<void> => {
+      const current = editorRef.current;
+      if (!current || mindmapCreating) {
+        return;
+      }
+      const title = normalizeMindmapTitle(mindmapDraftTitle);
+      const insertAt = mindmapInsertAtRef.current ?? current.state.selection.from;
+      setMindmapCreating(true);
       try {
+        const theme = createMindmapTheme(mindmapDraftTheme);
+        const data = createMindmapData(title, {
+          direction: layoutDirection(mindmapDraftLayout),
+          theme,
+        });
         const saved = await storage.mindmapSave(
           meta.id,
           "",
-          createMindmapData(title),
+          data,
           title,
           null,
         );
@@ -388,6 +421,8 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
           throw new Error("insert mindmap block failed");
         }
         scheduleCounts();
+        setMindmapCreateOpen(false);
+        mindmapInsertAtRef.current = null;
         const location = findMindmapNode(current.state.doc, saved.file);
         if (location) {
           openMindmap({
@@ -399,8 +434,26 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         }
       } catch (error) {
         notifyError(t("editor.mindmap.insertFailed"), error);
+      } finally {
+        setMindmapCreating(false);
       }
-    }, [meta.id, meta.title, openMindmap, scheduleCounts]);
+    }, [
+      meta.id,
+      mindmapCreating,
+      mindmapDraftLayout,
+      mindmapDraftTheme,
+      mindmapDraftTitle,
+      openMindmap,
+      scheduleCounts,
+    ]);
+
+    const closeMindmapCreate = useCallback(() => {
+      if (mindmapCreating) {
+        return;
+      }
+      setMindmapCreateOpen(false);
+      mindmapInsertAtRef.current = null;
+    }, [mindmapCreating]);
 
     const pasteMindmap = useCallback(
       async (payload: SujianAssetPayload, insertAt: number): Promise<void> => {
@@ -1187,6 +1240,19 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
             handleFileInput(event.currentTarget.files);
             event.currentTarget.value = "";
           }}
+        />
+
+        <MindmapCreateDialog
+          open={mindmapCreateOpen}
+          title={mindmapDraftTitle}
+          layout={mindmapDraftLayout}
+          themeId={mindmapDraftTheme}
+          busy={mindmapCreating}
+          onTitleChange={setMindmapDraftTitle}
+          onLayoutChange={setMindmapDraftLayout}
+          onThemeChange={setMindmapDraftTheme}
+          onConfirm={() => void confirmInsertMindmap()}
+          onCancel={closeMindmapCreate}
         />
 
         {mindmapRequest ? (

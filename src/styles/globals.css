@@ -1494,6 +1494,93 @@ button[aria-busy="true"],
   width: 100%;
 }
 
+.sujian-mindmap-layout {
+  align-items: center;
+  color: var(--text-3);
+  display: flex;
+  gap: 4px;
+  padding: 0 2px 0 6px;
+}
+
+.sujian-mindmap-layout-select {
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 11px;
+  outline: none;
+  padding: 4px 2px;
+}
+
+.sujian-mindmap-layout-select:hover {
+  color: var(--text-1);
+}
+
+.sujian-mindmap-tool.is-active {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.sujian-mindmap-theme-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  padding: 10px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 260px;
+  z-index: 12;
+}
+
+.sujian-mindmap-theme-grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 1fr 1fr;
+}
+
+.sujian-mindmap-theme-option {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex;
+  font-size: 11px;
+  gap: 8px;
+  padding: 6px 7px;
+  text-align: left;
+}
+
+.sujian-mindmap-theme-option:hover {
+  background: var(--hover);
+}
+
+.sujian-mindmap-theme-option.is-active {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
+.sujian-mindmap-theme-dots {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.sujian-mindmap-theme-dots span {
+  border: 1px solid var(--surface);
+  border-radius: 50%;
+  height: 14px;
+  margin-left: -4px;
+  width: 14px;
+}
+
+.sujian-mindmap-theme-dots span:first-child {
+  margin-left: 0;
+}
+
 .sujian-mindmap-canvas {
   background: var(--bg);
   flex: 1;
