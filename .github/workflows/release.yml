@@ -74,13 +74,26 @@ jobs:
           if (-not $installer) {
             throw "NSIS installer was not produced"
           }
-          Copy-Item $installer.FullName "release-assets/素笺_${version}_x64-setup.exe" -Force
-          Copy-Item "src-tauri/target/release/sujian.exe" "release-assets/素笺_${version}_x64-portable.exe" -Force
+          Copy-Item $installer.FullName "release-assets/Sujian_${version}_x64-setup.exe" -Force
+          Copy-Item "src-tauri/target/release/sujian.exe" "release-assets/Sujian_${version}_x64-portable.exe" -Force
           Get-ChildItem release-assets -Filter *.exe | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
             "$hash  $($_.Name)"
           } | Set-Content -Encoding utf8 release-assets/SHA256SUMS.txt
           Get-ChildItem release-assets | Select-Object Name, Length
+
+      - name: Clean previous release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              if [ -n "$asset" ]; then
+                gh release delete-asset "$RELEASE_TAG" "$asset" --yes
+              fi
+            done
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -92,8 +105,8 @@ jobs:
 
             Windows x64 发布包，包含安装版和免安装版。
 
-            - 安装版：按当前用户安装，无需管理员权限。
-            - 免安装版：解压或直接双击运行，需要系统已安装 WebView2。
+            - `Sujian_*_x64-setup.exe`：安装版，按当前用户安装，无需管理员权限。
+            - `Sujian_*_x64-portable.exe`：免安装版，解压或直接双击运行，需要系统已安装 WebView2。
             - 安装包未代码签名，SmartScreen 可能提示；选择「更多信息」→「仍要运行」。
 
             下载后可用 SHA256SUMS.txt 校验文件完整性。

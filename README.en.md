@@ -44,8 +44,8 @@ Requires Windows 10 1809+ or Windows 11, x64, and WebView2 Runtime.
 
 Download from the repository Releases page:
 
-- `素笺_1.0.0_x64-setup.exe`: installer, per-user install, no administrator rights required.
-- `素笺_1.0.0_x64-portable.exe`: portable build, no installation required.
+- `Sujian_1.0.0_x64-setup.exe`: installer, per-user install, no administrator rights required.
+- `Sujian_1.0.0_x64-portable.exe`: portable build, no installation required.
 
 If no release is available yet, build from source as described below.
 
