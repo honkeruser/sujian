@@ -1,0 +1,163 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release, for example v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build Windows application
+        run: pnpm tauri build
+
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+') {
+            throw "package.json version is not a semantic version: $version"
+          }
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $installer = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            throw "NSIS installer was not produced"
+          }
+          Copy-Item $installer.FullName "release-assets/素笺_${version}_x64-setup.exe" -Force
+          Copy-Item "src-tauri/target/release/sujian.exe" "release-assets/素笺_${version}_x64-portable.exe" -Force
+          Get-ChildItem release-assets -Filter *.exe | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding utf8 release-assets/SHA256SUMS.txt
+          Get-ChildItem release-assets | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: 素笺 ${{ env.RELEASE_TAG }}
+          body: |
+            ## 素笺 ${{ env.RELEASE_TAG }}
+
+            Windows x64 发布包，包含安装版和免安装版。
+
+            - 安装版：按当前用户安装，无需管理员权限。
+            - 免安装版：解压或直接双击运行，需要系统已安装 WebView2。
+            - 安装包未代码签名，SmartScreen 可能提示；选择「更多信息」→「仍要运行」。
+
+            下载后可用 SHA256SUMS.txt 校验文件完整性。
+          files: |
+            release-assets/*.exe
+            release-assets/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      - name: Check Gitee token
+        id: gitee
+        shell: pwsh
+        env:
+          TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TOKEN)) {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Warning "GITEE_TOKEN is not configured; skipping Gitee release upload."
+          } else {
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Publish Gitee Release
+        if: steps.gitee.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $owner = "hongkerrabbit"
+          $repo = "sujian"
+          $api = "https://gitee.com/api/v5/repos/$owner/$repo"
+          $release = $null
+          $body = @{
+            access_token = $env:GITEE_TOKEN
+            tag_name = $tag
+            target_commitish = "master"
+            name = "素笺 $tag"
+            body = "Windows x64 发布包，包含安装版和免安装版。安装包未代码签名，SmartScreen 可能提示。"
+            prerelease = $false
+          }
+          try {
+            $release = Invoke-RestMethod -Method Post -Uri "$api/releases" -Body $body
+          } catch {
+            Write-Warning "Creating Gitee release failed, trying to reuse an existing release: $($_.Exception.Message)"
+            $releases = Invoke-RestMethod -Uri "$api/releases?access_token=$([uri]::EscapeDataString($env:GITEE_TOKEN))&per_page=100"
+            $release = @($releases) | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+            if (-not $release) {
+              throw "Gitee release $tag does not exist and could not be created"
+            }
+          }
+          $existing = @()
+          try {
+            $existing = @(Invoke-RestMethod -Uri "$api/releases/$($release.id)/attach_files?access_token=$([uri]::EscapeDataString($env:GITEE_TOKEN))")
+          } catch {
+            $existing = @()
+          }
+          foreach ($file in Get-ChildItem release-assets -File) {
+            if ($existing.name -contains $file.Name) {
+              Write-Host "Gitee asset already exists: $($file.Name)"
+              continue
+            }
+            Write-Host "Uploading to Gitee: $($file.Name)"
+            Invoke-RestMethod -Method Post -Uri "$api/releases/$($release.id)/attach_files" -Form @{
+              access_token = $env:GITEE_TOKEN
+              file = Get-Item $file.FullName
+            } | Out-Null
+          }

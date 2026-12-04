@@ -12,7 +12,7 @@
 
 Sujian is a local-first Markdown notes app for Windows. It turns an ordinary folder into your notebook: notebooks and sections are folders, every page is a plain `.md` file you can open in VS Code, Typora or any other editor, and mind maps, drawings and images live beside them as workspace assets. Everything keeps working offline.
 
-Sujian is open source under the [Apache-2.0 license](LICENSE). Current version: **0.2.0** (unsigned installer, no auto-update yet).
+Sujian is open source under the [Apache-2.0 license](LICENSE). Current version: **1.0.0** (unsigned installer, no auto-update yet).
 
 ## Screenshots
 
@@ -44,8 +44,8 @@ Requires Windows 10 1809+ or Windows 11, x64, and WebView2 Runtime.
 
 Download from the repository Releases page:
 
-- `素笺_0.2.0_x64-setup.exe`: installer, per-user install, no administrator rights required.
-- `素笺_0.2.0_x64-portable.exe`: portable build, no installation required.
+- `素笺_1.0.0_x64-setup.exe`: installer, per-user install, no administrator rights required.
+- `素笺_1.0.0_x64-portable.exe`: portable build, no installation required.
 
 If no release is available yet, build from source as described below.
 

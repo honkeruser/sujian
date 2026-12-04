@@ -1,6 +1,6 @@
 [package]
 name = "sujian"
-version = "0.2.0"
+version = "1.0.0"
 description = "Sujian - a local-first Markdown notes app for Windows"
 authors = ["Sujian"]
 edition = "2021"
