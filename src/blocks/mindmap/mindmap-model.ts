@@ -49,15 +49,30 @@ export function normalizeMindmapTitle(raw: string): string {
   return title.length > 0 ? title.slice(0, 120) : t("editor.mindmap.untitled");
 }
 
-export function createMindmapData(title: string): MindElixirData {
+export interface MindmapCreateOptions {
+  direction?: number;
+  theme?: MindElixirData["theme"];
+}
+
+export function createMindmapData(
+  title: string,
+  options: MindmapCreateOptions = {},
+): MindElixirData {
   const topic = collapseWhitespace(title).slice(0, 200) || t("editor.mindmap.defaultRoot");
-  return {
+  const data: MindElixirData = {
     nodeData: {
       id: randomId(),
       topic,
       children: [],
     },
   };
+  if (options.direction !== undefined) {
+    data.direction = options.direction;
+  }
+  if (options.theme) {
+    data.theme = options.theme;
+  }
+  return data;
 }
 
 function cloneNode(node: NodeObj): NodeObj {
