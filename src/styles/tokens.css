@@ -16,6 +16,10 @@
   --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace;
   --font-reading: var(--font-ui);
 
+  /* 窗口框：顶栏与最左侧分区栏各自退后一层，页面列表与正文共用 --bg。 */
+  --chrome-bg: color-mix(in srgb, var(--surface-2) 88%, var(--accent) 12%);
+  --rail-bg: var(--surface-3);
+
   --ui-font-size: 14px;
   --editor-font-size: 16px;
   --editor-line-height: 1.75;
@@ -128,6 +132,7 @@
 :root[data-style="ink"] {
   color-scheme: dark;
   --bg: #1a1a1a;
+  --rail-bg: #161616;
   --surface: #232323;
   --surface-2: #2a2a2a;
   --surface-3: #303030;
@@ -297,6 +302,7 @@
   :root[data-style="system"] {
     color-scheme: dark;
     --bg: #1a1a1a;
+    --rail-bg: #161616;
     --surface: #232323;
     --surface-2: #2a2a2a;
     --surface-3: #303030;

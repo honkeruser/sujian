@@ -509,7 +509,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         <div
           aria-hidden={!showSidebar}
           className={
-            "flex h-full shrink-0 overflow-hidden bg-surface transition-[width,opacity] duration-150 ease-out " +
+            "flex h-full shrink-0 overflow-hidden bg-app transition-[width,opacity] duration-150 ease-out " +
             (showSidebar
               ? "border-r border-line opacity-100"
               : "pointer-events-none border-transparent opacity-0")
