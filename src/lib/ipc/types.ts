@@ -187,3 +187,20 @@ export interface DrawFile {
   thumbnailSvg: string | null;
 }
 
+export interface InkSaved {
+  file: string;
+  pageId: string;
+  updated: string;
+  mtimeMs: number;
+  itemCount: number;
+}
+
+export interface InkFile {
+  file: string;
+  pageId: string;
+  data: unknown;
+  updated: string | null;
+  mtimeMs: number;
+  itemCount: number;
+}
+

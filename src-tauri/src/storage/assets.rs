@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::fsx::{atomic, winpath};
-use crate::model::{DrawFile, DrawSaved, MindmapFile, MindmapSaved};
+use crate::model::{DrawFile, DrawSaved, InkFile, InkSaved, MindmapFile, MindmapSaved};
 
 use super::error::StorageError;
 use super::workspace;
@@ -13,6 +13,8 @@ const MAX_MINDMAP_BYTES: usize = 8 * 1024 * 1024;
 const MAX_MINDMAP_SVG_BYTES: usize = 5 * 1024 * 1024;
 const MAX_DRAW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_DRAW_SVG_BYTES: usize = 8 * 1024 * 1024;
+const MAX_INK_BYTES: usize = 8 * 1024 * 1024;
+const MAX_INK_ITEMS: usize = 20_000;
 const MAX_TITLE_CHARS: usize = 120;
 const ASSET_PREFIX: &str = ".sujian/assets/";
 
@@ -612,13 +614,105 @@ pub fn load_draw(storage: &Storage, file: &str) -> Result<DrawFile, StorageError
     })
 }
 
+fn ink_rel_path(page_id: &str) -> String {
+    format!(".sujian/assets/{page_id}/ink.json")
+}
+
+/// 墨迹批注按页面保存为一份独立的 JSON 文档，与 Markdown 正文解耦：
+/// 正文可以随便重写，手写层仍然留在同一个页面 id 下。
+pub fn save_ink(
+    storage: &Storage,
+    page_id: &str,
+    document: &serde_json::Value,
+) -> Result<InkSaved, StorageError> {
+    let _write = storage.write_guard();
+    validate_page_id(page_id)?;
+    let Some(record) = document.as_object() else {
+        return Err(StorageError::parse_error(
+            "ink",
+            "ink document must be an object",
+        ));
+    };
+    let Some(items) = record.get("items").and_then(serde_json::Value::as_array) else {
+        return Err(StorageError::parse_error(
+            "ink",
+            "ink document must contain an items array",
+        ));
+    };
+    if items.len() > MAX_INK_ITEMS {
+        return Err(StorageError::asset_too_large("ink", MAX_INK_BYTES));
+    }
+
+    let rel = ink_rel_path(page_id);
+    let dir = storage.resolve(&format!(".sujian/assets/{page_id}"))?;
+    std::fs::create_dir_all(&dir).map_err(|err| StorageError::io(Some(&dir), &err))?;
+
+    let updated = workspace::now_iso();
+    let mut wrapper = record.clone();
+    wrapper.insert("version".to_string(), serde_json::json!(1));
+    wrapper.insert("pageId".to_string(), serde_json::json!(page_id));
+    wrapper.insert("updated".to_string(), serde_json::json!(updated));
+    let bytes = serde_json::to_vec(&serde_json::Value::Object(wrapper))
+        .map_err(|err| StorageError::parse_error(&rel, err.to_string()))?;
+    if bytes.len() > MAX_INK_BYTES {
+        return Err(StorageError::asset_too_large(&rel, MAX_INK_BYTES));
+    }
+
+    let path = storage.resolve(&rel)?;
+    atomic::write_atomic(&path, &bytes)?;
+
+    Ok(InkSaved {
+        file: rel,
+        page_id: page_id.to_string(),
+        updated,
+        mtime_ms: modified_ms(&path),
+        item_count: items.len() as u32,
+    })
+}
+
+/// 页面还没有手写内容时返回 Ok(None)，前端据此显示空白层，而不是报错。
+pub fn load_ink(storage: &Storage, page_id: &str) -> Result<Option<InkFile>, StorageError> {
+    validate_page_id(page_id)?;
+    let rel = ink_rel_path(page_id);
+    let path = storage.resolve(&rel)?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let metadata = std::fs::metadata(&path).map_err(|err| StorageError::io(Some(&path), &err))?;
+    if metadata.len() > MAX_INK_BYTES as u64 {
+        return Err(StorageError::asset_too_large(&rel, MAX_INK_BYTES));
+    }
+    let raw = std::fs::read_to_string(&path).map_err(|err| StorageError::io(Some(&path), &err))?;
+    let data: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|err| StorageError::parse_error(&rel, err.to_string()))?;
+    let item_count = data
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| items.len() as u32)
+        .unwrap_or(0);
+    let updated = data
+        .get("updated")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+
+    Ok(Some(InkFile {
+        file: rel,
+        page_id: page_id.to_string(),
+        data,
+        updated,
+        mtime_ms: modified_ms(&path),
+        item_count,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
     use tempfile::TempDir;
 
     use super::{
-        detect_extension, duplicate_mindmap, load_draw, load_mindmap, save_draw, save_mindmap,
+        detect_extension, duplicate_mindmap, load_draw, load_ink, load_mindmap, save_draw, save_ink,
+        save_mindmap,
     };
     use crate::storage::Storage;
 
@@ -777,5 +871,58 @@ mod tests {
         )
         .expect_err("path must be rejected");
         assert_eq!(error.code, crate::storage::error::ErrorCode::InvalidPath);
+    }
+
+    #[test]
+    fn saves_and_loads_ink_documents() {
+        let (_temp, storage) = workspace();
+        let document = json!({
+            "version": 1,
+            "items": [
+                {
+                    "id": "stroke-a",
+                    "type": "stroke",
+                    "tool": "pen",
+                    "color": "blue",
+                    "size": 3,
+                    "points": [[12.5, 20.25, 0.6], [40.0, 44.0, 0.8]]
+                },
+                {
+                    "id": "shape-a",
+                    "type": "shape",
+                    "shape": "arrow",
+                    "color": "red",
+                    "size": 2,
+                    "x1": 1,
+                    "y1": 2,
+                    "x2": 30,
+                    "y2": 40
+                }
+            ]
+        });
+
+        let saved = save_ink(&storage, "01HX", &document).expect("save ink");
+        assert_eq!(saved.file, ".sujian/assets/01HX/ink.json");
+        assert_eq!(saved.item_count, 2);
+        assert_eq!(saved.page_id, "01HX");
+
+        let loaded = load_ink(&storage, "01HX").expect("load ink").expect("present");
+        assert_eq!(loaded.item_count, 2);
+        assert_eq!(loaded.data["items"], document["items"]);
+        assert_eq!(loaded.data["pageId"], json!("01HX"));
+        assert!(loaded.updated.is_some());
+
+        assert!(load_ink(&storage, "01HY").expect("missing is fine").is_none());
+    }
+
+    #[test]
+    fn rejects_invalid_ink_documents() {
+        let (_temp, storage) = workspace();
+        let error = save_ink(&storage, "01HX", &json!({ "version": 1 })).expect_err("missing items");
+        assert_eq!(error.code, crate::storage::error::ErrorCode::ParseError);
+
+        let escaped = save_ink(&storage, "../evil", &json!({ "items": [] }))
+            .expect_err("escaped page id");
+        assert_eq!(escaped.code, crate::storage::error::ErrorCode::InvalidPath);
     }
 }

@@ -73,6 +73,8 @@ pub fn run() {
             commands::mindmap_duplicate,
             commands::draw_save,
             commands::draw_load,
+            commands::ink_save,
+            commands::ink_load,
             commands::app_settings_get,
             commands::app_settings_update,
             commands::app_info,

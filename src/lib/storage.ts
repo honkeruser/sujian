@@ -6,6 +6,8 @@ import type {
   AppStateView,
   DrawFile,
   DrawSaved,
+  InkFile,
+  InkSaved,
   IndexStatusView,
   MindmapFile,
   MindmapSaved,
@@ -24,6 +26,8 @@ export type {
   AppStateView,
   DrawFile,
   DrawSaved,
+  InkFile,
+  InkSaved,
   IndexState,
   IndexStatusView,
   MindmapFile,
@@ -295,6 +299,14 @@ export function drawSave(
 
 export function drawLoad(file: string): Promise<DrawFile> {
   return call<DrawFile>("draw_load", { file });
+}
+
+export function inkSave(pageId: string, document: unknown): Promise<InkSaved> {
+  return call<InkSaved>("ink_save", { pageId, document });
+}
+
+export function inkLoad(pageId: string): Promise<InkFile | null> {
+  return call<InkFile | null>("ink_load", { pageId });
 }
 
 export function nodeRename(
