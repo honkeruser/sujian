@@ -48,6 +48,16 @@
   --draw-fill-green: #e6fcf5;
   --draw-fill-orange: #ffe8cc;
   --draw-fill-purple: #f3e8ff;
+
+  /* 手写批注：颜色用令牌，深浅主题各一套，墨迹文件只记录令牌名。 */
+  --ink-color-ink: #26231f;
+  --ink-color-red: #b04a46;
+  --ink-color-orange: #c07a2c;
+  --ink-color-yellow: #c79a1b;
+  --ink-color-green: #4a7d5a;
+  --ink-color-blue: #3b6ea5;
+  --ink-color-purple: #7a5bb0;
+  --ink-color-gray: #8c8981;
 }
 
 /* 素白 */
@@ -204,6 +214,15 @@
   --draw-fill-green: #263a30;
   --draw-fill-orange: #45301f;
   --draw-fill-purple: #382b45;
+
+  --ink-color-ink: #ece7df;
+  --ink-color-red: #e58a82;
+  --ink-color-orange: #e0a25e;
+  --ink-color-yellow: #e3c05c;
+  --ink-color-green: #8fbf9a;
+  --ink-color-blue: #8fb3d8;
+  --ink-color-purple: #b9a0d3;
+  --ink-color-gray: #a9a49c;
 }
 
 /* 纸黄 */
@@ -373,6 +392,15 @@
     --draw-fill-green: #263a30;
     --draw-fill-orange: #45301f;
     --draw-fill-purple: #382b45;
+
+    --ink-color-ink: #ece7df;
+    --ink-color-red: #e58a82;
+    --ink-color-orange: #e0a25e;
+    --ink-color-yellow: #e3c05c;
+    --ink-color-green: #8fbf9a;
+    --ink-color-blue: #8fb3d8;
+    --ink-color-purple: #b9a0d3;
+    --ink-color-gray: #a9a49c;
   }
 }
 

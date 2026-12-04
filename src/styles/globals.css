@@ -1786,3 +1786,347 @@ button[aria-busy="true"],
   color: var(--accent);
   stroke: var(--accent);
 }
+
+/* 手写批注层：画在正文之上，但不拦截文字编辑；只有进入手写模式后
+ * 表面才接收指针事件。画布按滚动位置重绘，坐标保存为页面内容坐标。 */
+.sujian-ink-host {
+  display: none;
+  pointer-events: none;
+  position: fixed;
+  z-index: 40;
+}
+
+.sujian-ink-canvas {
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+}
+
+.sujian-ink-highlighter {
+  mix-blend-mode: multiply;
+  z-index: 1;
+}
+
+:root[data-theme="dark"] .sujian-ink-highlighter {
+  mix-blend-mode: screen;
+}
+
+.sujian-ink-pen {
+  z-index: 2;
+}
+
+.sujian-ink-live {
+  z-index: 3;
+}
+
+.sujian-ink-selection {
+  z-index: 4;
+}
+
+.sujian-ink-surface {
+  inset: 0;
+  outline: none;
+  pointer-events: none;
+  position: absolute;
+  touch-action: none;
+  z-index: 5;
+}
+
+.sujian-ink-surface.is-active {
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.sujian-ink-surface.is-active.is-eraser {
+  cursor: none;
+}
+
+.sujian-ink-surface.is-active.is-lasso {
+  cursor: grab;
+}
+
+.sujian-ink-surface.is-active:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.sujian-ink-trigger {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  height: 28px;
+  opacity: 0.72;
+  padding: 0 10px;
+  pointer-events: auto;
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+  z-index: 7;
+}
+
+.sujian-ink-trigger:hover,
+.sujian-ink-trigger:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+  opacity: 1;
+  outline: none;
+}
+
+.sujian-ink-trigger:disabled {
+  cursor: progress;
+  opacity: 0.5;
+}
+
+.sujian-ink-toolbar {
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: calc(100% - 16px);
+  padding: 5px;
+  pointer-events: auto;
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  user-select: none;
+  z-index: 8;
+}
+
+.sujian-ink-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.sujian-ink-row-secondary {
+  border-top: 1px solid var(--border);
+  gap: 4px;
+  margin-top: 2px;
+  padding: 4px 2px 1px;
+}
+
+.sujian-ink-exit {
+  align-items: center;
+  background: var(--selected);
+  border: 0;
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.sujian-ink-exit:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.sujian-ink-tool {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+  display: inline-flex;
+  gap: 1px;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.sujian-ink-tool:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-ink-tool.is-active {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.sujian-ink-tool.is-danger {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.sujian-ink-tool:disabled {
+  cursor: default;
+  opacity: 0.32;
+}
+
+.sujian-ink-tool:focus-visible,
+.sujian-ink-exit:focus-visible,
+.sujian-ink-swatch:focus-visible,
+.sujian-ink-size:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.sujian-ink-chevron {
+  margin-left: -2px;
+  opacity: 0.65;
+}
+
+.sujian-ink-divider {
+  background: var(--border);
+  height: 18px;
+  margin: 0 4px;
+  width: 1px;
+}
+
+.sujian-ink-menu-wrap {
+  display: inline-flex;
+  position: relative;
+}
+
+.sujian-ink-menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  left: 0;
+  min-width: 136px;
+  padding: 4px;
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 10;
+}
+
+.sujian-ink-menu-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  padding: 7px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.sujian-ink-menu-item:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.sujian-ink-menu-item.is-active {
+  color: var(--accent);
+}
+
+.sujian-ink-menu-icon {
+  display: inline-flex;
+}
+
+.sujian-ink-menu-check {
+  margin-left: auto;
+}
+
+.sujian-ink-label {
+  color: var(--text-3);
+  font-size: 11px;
+  margin: 0 2px;
+}
+
+.sujian-ink-colors,
+.sujian-ink-sizes {
+  align-items: center;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.sujian-ink-swatch {
+  border: 1px solid color-mix(in srgb, var(--text-1) 18%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+  height: 18px;
+  padding: 0;
+  width: 18px;
+}
+
+.sujian-ink-swatch.is-active {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3px var(--accent);
+}
+
+.sujian-ink-size {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.sujian-ink-size:hover {
+  background: var(--hover);
+}
+
+.sujian-ink-size.is-active {
+  background: var(--selected);
+}
+
+.sujian-ink-size-dot {
+  background: var(--text-2);
+  border-radius: 50%;
+}
+
+.sujian-ink-size.is-active .sujian-ink-size-dot {
+  background: var(--accent);
+}
+
+.sujian-ink-hint {
+  color: var(--text-3);
+  font-size: 11px;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.sujian-ink-spin {
+  animation: sujian-ink-spin 900ms linear infinite;
+}
+
+@keyframes sujian-ink-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .sujian-ink-hint {
+    display: none;
+  }
+
+  .sujian-ink-toolbar {
+    left: 6px;
+    right: 6px;
+  }
+}
