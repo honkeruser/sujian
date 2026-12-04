@@ -43,7 +43,7 @@ export function TopBar({
   onFormatCommand,
 }: TopBarProps) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-app px-3">
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-chrome px-3">
       <div className="flex h-full min-w-0 max-w-[260px] shrink items-center">
         <NotebookSwitcher />
       </div>
