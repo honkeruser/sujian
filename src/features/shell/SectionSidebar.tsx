@@ -77,7 +77,7 @@ export function SectionSidebar() {
   return (
     <aside
       aria-label={t("nav.sections")}
-      className="flex h-full w-52 shrink-0 flex-col border-r border-line bg-surface-2"
+      className="flex h-full w-52 shrink-0 flex-col border-r border-line bg-rail"
     >
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
         <span className="text-[11px] font-medium uppercase tracking-wide text-tertiary">

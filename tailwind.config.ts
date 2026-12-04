@@ -7,6 +7,8 @@ const config: Config = {
       colors: {
         app: "var(--bg)",
         paper: "var(--bg)",
+        chrome: "var(--chrome-bg)",
+        rail: "var(--rail-bg)",
         surface: {
           DEFAULT: "var(--surface)",
           2: "var(--surface-2)",
