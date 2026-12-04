@@ -86,6 +86,7 @@ export interface EditorPaneHandle {
   focus: () => void;
   insertMindmap: () => Promise<void>;
   insertDraw: () => Promise<void>;
+  pickImage: () => void;
   applyFormat: (command: EditorFormatCommand) => void;
   revealMatch: (term: string) => boolean;
   scrollToHeading: (pos: number) => void;
@@ -208,6 +209,11 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         next.taskList,
         next.blockquote,
         next.codeBlock,
+        next.inTable,
+        next.tableAlign ?? "",
+        next.tableBackground ?? "",
+        next.canMergeCells,
+        next.canSplitCell,
       ].join("|");
       if (signature === formatSignatureRef.current) {
         return;
@@ -1081,6 +1087,7 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         },
         insertMindmap,
         insertDraw,
+        pickImage: onPickImage,
         applyFormat,
         revealMatch,
         scrollToHeading,
@@ -1090,6 +1097,7 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
         flushAll,
         insertDraw,
         insertMindmap,
+        onPickImage,
         revealMatch,
         scrollToHeading,
       ],

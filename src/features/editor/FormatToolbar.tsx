@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { t, type MessageKey } from "../../locales/zh-CN";
 import { cn } from "../../lib/format";
+import { TableMenu } from "./TableMenu";
 import type {
   EditorFormatCommand,
   EditorFormatState,
@@ -335,6 +336,13 @@ export function FormatToolbar({ state, onCommand }: FormatToolbarProps) {
       >
         <Eraser size={16} aria-hidden="true" />
       </ToolButton>
+
+      {state.inTable ? (
+        <>
+          <Divider />
+          <TableMenu state={state} onCommand={run} />
+        </>
+      ) : null}
     </div>
   );
 }

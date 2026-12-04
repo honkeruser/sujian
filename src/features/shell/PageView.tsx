@@ -19,6 +19,7 @@ interface PageViewProps {
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
   registerInsertMindmap?: (insert: (() => Promise<void>) | null) => void;
   registerInsertDraw?: (insert: (() => Promise<void>) | null) => void;
+  registerPickImage?: (pick: (() => void) | null) => void;
   registerFormat?: (
     apply: ((command: EditorFormatCommand) => void) | null,
   ) => void;
@@ -39,6 +40,7 @@ export function PageView({
   registerFlush,
   registerInsertMindmap,
   registerInsertDraw,
+  registerPickImage,
   registerFormat,
   registerOutlineJump,
   revealRequest,
@@ -88,6 +90,16 @@ export function PageView({
     );
     return () => registerInsertDraw(null);
   }, [registerInsertDraw]);
+
+  useEffect(() => {
+    if (!registerPickImage) {
+      return;
+    }
+    registerPickImage(() => {
+      editorRef.current?.pickImage();
+    });
+    return () => registerPickImage(null);
+  }, [registerPickImage]);
 
   useEffect(() => {
     if (!registerOutlineJump) {

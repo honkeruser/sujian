@@ -128,4 +128,50 @@ describe("custom Markdown syntax", () => {
     expect(json).toContain('"align":"center"');
     expect(json).toContain('"align":"right"');
   });
+
+  it("reads and writes highlight blocks", () => {
+    const source =
+      "> [!TIP]\n> 先写下第一版，再慢慢修改。\n\n高亮块之后的段落。";
+    const doc = codec.parse(source);
+    expect(JSON.stringify(doc.toJSON())).toContain('"type":"highlightBlock"');
+    expect(codec.serialize(doc)).toBe(source);
+    expect(codec.parse(codec.serialize(doc)).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it("keeps ordinary blockquotes unchanged", () => {
+    const source = "> 普通引用。\n\n> [!TIP]\n> 高亮内容。";
+    const doc = codec.parse(source);
+    const json = JSON.stringify(doc.toJSON());
+    expect(json).toContain('"type":"blockquote"');
+    expect(json).toContain('"type":"highlightBlock"');
+    expect(codec.serialize(doc)).toBe(source);
+  });
+
+  it("roundtrips an empty highlight block", () => {
+    const source = "> [!TIP]\n>\n\n之后的段落。";
+    const doc = codec.parse(source);
+    expect(JSON.stringify(doc.toJSON())).toContain('"type":"highlightBlock"');
+    const output = codec.serialize(doc);
+    expect(codec.parse(output).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it("keeps inline marks inside highlight blocks", () => {
+    const source = "> [!TIP]\n> **重要** 的内容，见 [链接](https://example.com)。";
+    const doc = codec.parse(source);
+    const json = JSON.stringify(doc.toJSON());
+    expect(json).toContain('"type":"bold"');
+    expect(json).toContain('"type":"link"');
+    expect(codec.serialize(doc)).toBe(source);
+  });
+
+  it("keeps table cell backgrounds", () => {
+    const source =
+      "| {bg:gray}名称 | 状态 |\n| --- | --- |\n| {bg:yellow}编辑器 | 完成 |";
+    const doc = codec.parse(source);
+    const json = JSON.stringify(doc.toJSON());
+    expect(json).toContain('"background":"gray"');
+    expect(json).toContain('"background":"yellow"');
+    expect(codec.serialize(doc)).toContain("{bg:gray} 名称");
+    expect(codec.parse(codec.serialize(doc)).toJSON()).toEqual(doc.toJSON());
+  });
 });

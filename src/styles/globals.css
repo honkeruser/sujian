@@ -234,6 +234,42 @@ button[aria-busy="true"],
   margin: 0.25em 0;
 }
 
+/* Callout / highlight block */
+.sujian-editor .sujian-callout {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin: 0.9em 0;
+  padding: 13px 16px 13px 46px;
+  position: relative;
+}
+
+.sujian-editor .sujian-callout::before {
+  content: "💡";
+  font-size: 17px;
+  left: 16px;
+  line-height: 1;
+  position: absolute;
+  top: 14px;
+}
+
+.sujian-editor .sujian-callout > :first-child {
+  margin-top: 0;
+}
+
+.sujian-editor .sujian-callout > * + * {
+  margin-top: 0.55em;
+}
+
+.sujian-editor .sujian-callout p {
+  margin: 0;
+}
+
+.sujian-editor .sujian-callout.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .sujian-editor a {
   color: var(--accent);
   text-decoration: none;
@@ -332,6 +368,31 @@ button[aria-busy="true"],
 
 .sujian-editor tbody tr:hover td {
   background: var(--hover);
+}
+
+.sujian-editor td.sujian-cell-background[data-background="gray"],
+.sujian-editor th.sujian-cell-background[data-background="gray"] {
+  background: var(--hl-gray-bg);
+}
+
+.sujian-editor td.sujian-cell-background[data-background="yellow"],
+.sujian-editor th.sujian-cell-background[data-background="yellow"] {
+  background: var(--hl-yellow-bg);
+}
+
+.sujian-editor td.sujian-cell-background[data-background="blue"],
+.sujian-editor th.sujian-cell-background[data-background="blue"] {
+  background: var(--hl-blue-bg);
+}
+
+.sujian-editor td.sujian-cell-background[data-background="green"],
+.sujian-editor th.sujian-cell-background[data-background="green"] {
+  background: var(--hl-green-bg);
+}
+
+.sujian-editor td.sujian-cell-background[data-background="red"],
+.sujian-editor th.sujian-cell-background[data-background="red"] {
+  background: var(--hl-red-bg);
 }
 
 .sujian-editor .selectedCell::after {
