@@ -5,8 +5,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::model::{
     AppInfo, AppSettingsView, AppStateView, DrawFile, DrawSaved, HistoryEntry, HistoryPreview,
-    IndexStatusView, MindmapFile, MindmapSaved, NodeKind, NodeRef, NotebookNode, PageContent,
-    PageMeta, SearchResult, TrashEntry, WorkspaceInfo, WorkspaceSettings, WorkspaceSettingsPatch,
+    IndexStatusView, InkFile, InkSaved, MindmapFile, MindmapSaved, NodeKind, NodeRef, NotebookNode,
+    PageContent, PageMeta, SearchResult, TrashEntry, WorkspaceInfo, WorkspaceSettings,
+    WorkspaceSettingsPatch,
 };
 use crate::storage::app_state::{self, AppState};
 use crate::storage::error::StorageError;
@@ -627,4 +628,23 @@ pub async fn draw_save(
 pub async fn draw_load(state: State<'_, AppState>, file: String) -> Result<DrawFile, StorageError> {
     let storage = acquire(&state)?;
     run_blocking(move || assets::load_draw(&storage, &file)).await
+}
+
+#[tauri::command]
+pub async fn ink_save(
+    state: State<'_, AppState>,
+    page_id: String,
+    document: serde_json::Value,
+) -> Result<InkSaved, StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || assets::save_ink(&storage, &page_id, &document)).await
+}
+
+#[tauri::command]
+pub async fn ink_load(
+    state: State<'_, AppState>,
+    page_id: String,
+) -> Result<Option<InkFile>, StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || assets::load_ink(&storage, &page_id)).await
 }

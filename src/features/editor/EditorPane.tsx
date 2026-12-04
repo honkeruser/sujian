@@ -23,6 +23,7 @@ import { MindmapCreateDialog } from "../../blocks/mindmap/MindmapCreateDialog";
 import type { MindmapOpenRequest } from "../../blocks/mindmap/MindmapBlock";
 import { DrawEditor } from "../../blocks/draw/DrawEditor";
 import type { DrawOpenRequest } from "../../blocks/draw/DrawBlock";
+import { InkLayer } from "../../blocks/ink/InkLayer";
 import {
   buildDrawFence,
   parseDrawFenceText,
@@ -147,6 +148,8 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
     const drawRequestRef = useRef<DrawOpenRequest | null>(null);
     const drawOpenRef = useRef(false);
     const overlayFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+    const inkFlushRef = useRef<(() => Promise<boolean>) | null>(null);
+    const [inkActive, setInkActive] = useState(false);
     const [mindmapRequest, setMindmapRequest] =
       useState<MindmapOpenRequest | null>(null);
     const [mindmapCreateOpen, setMindmapCreateOpen] = useState(false);
@@ -273,6 +276,10 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
     pageFlushRef.current = flush;
 
     const flushAll = useCallback(async (): Promise<boolean> => {
+      const ink = inkFlushRef.current;
+      if (ink && !(await ink())) {
+        return false;
+      }
       const overlay = overlayFlushRef.current;
       if (overlay && !(await overlay())) {
         return false;
@@ -286,6 +293,13 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
     const registerOverlayFlush = useCallback(
       (next: (() => Promise<boolean>) | null) => {
         overlayFlushRef.current = next;
+      },
+      [],
+    );
+
+    const registerInkFlush = useCallback(
+      (next: (() => Promise<boolean>) | null) => {
+        inkFlushRef.current = next;
       },
       [],
     );
@@ -853,9 +867,9 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       if (!editor) {
         return;
       }
-      editor.setEditable(!sourceMode && !preview);
+      editor.setEditable(!sourceMode && !preview && !inkActive);
       emitFormatState();
-    }, [editor, emitFormatState, preview, sourceMode]);
+    }, [editor, emitFormatState, inkActive, preview, sourceMode]);
 
     const leaveSource = useCallback((): boolean => {
       const current = editorRef.current;
@@ -898,6 +912,7 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       sourceRef.current = codec.serialize(current.state.doc);
       sourceModeRef.current = true;
       previewRef.current = false;
+      setInkActive(false);
       setSourceMode(true);
       setPreview(false);
       setSourceLine(1);
@@ -914,9 +929,10 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
       previewRef.current = next;
       setPreview(next);
       if (next) {
-        void flush();
+        setInkActive(false);
+        void flushAll();
       }
-    }, [flush, leaveSource]);
+    }, [flushAll, leaveSource]);
 
     const applyFormat = useCallback(
       (command: EditorFormatCommand) => {
@@ -1182,6 +1198,16 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
           )}
         </div>
 
+        <InkLayer
+          pageId={meta.id}
+          visible={!sourceMode}
+          interactive={!sourceMode && !preview}
+          active={inkActive && !sourceMode && !preview}
+          onActiveChange={setInkActive}
+          onDirty={markDirty}
+          onRegisterFlush={registerInkFlush}
+        />
+
         <div
           className={
             sourceMode
@@ -1221,10 +1247,10 @@ export const EditorPane = forwardRef<EditorPaneHandle, EditorPaneProps>(
           mode={mode}
           sourceLine={sourceLine}
           onRetry={() => {
-            void flush();
+            void flushAll();
           }}
           onSave={() => {
-            void flush();
+            void flushAll();
           }}
           onToggleSource={toggleSource}
           onTogglePreview={togglePreview}

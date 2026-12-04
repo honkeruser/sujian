@@ -306,6 +306,27 @@ pub struct DrawSaved {
     pub element_count: u32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InkFile {
+    pub file: String,
+    pub page_id: String,
+    pub data: serde_json::Value,
+    pub updated: Option<String>,
+    pub mtime_ms: u64,
+    pub item_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InkSaved {
+    pub file: String,
+    pub page_id: String,
+    pub updated: String,
+    pub mtime_ms: u64,
+    pub item_count: u32,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WorkspaceSettingsPatch {
