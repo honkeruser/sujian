@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
+  Brush,
   ChevronDown,
   CornerDownRight,
   Download,
+  GitFork,
   ListTree,
   Loader2,
   Network,
@@ -18,7 +20,6 @@ import {
 import type {
   MindElixirData,
   MindElixirInstance,
-  Theme,
 } from "mind-elixir";
 import { Dialog } from "../../components/Dialog";
 import { cssColor } from "../../lib/css-color";
@@ -28,6 +29,15 @@ import { t, type MessageKey } from "../../locales/zh-CN";
 import { notifyError, notifyInfo, notifySuccess } from "../../stores/toast-store";
 import type { MindmapOpenRequest } from "./MindmapBlock";
 import { emitMindmapSaved, type MindmapAssetStats } from "./mindmap-events";
+import {
+  MINDMAP_THEME_IDS,
+  createMindmapTheme,
+  layoutDirection,
+  layoutFromDirection,
+  resolveMindmapTheme,
+  type MindmapLayoutId,
+  type MindmapThemeId,
+} from "./mindmap-themes";
 import {
   collectDocumentHeadings,
   createMindmapData,
@@ -68,33 +78,13 @@ interface MindmapEditorProps {
   onRegisterFlush: (flush: (() => Promise<boolean>) | null) => void;
 }
 
-function createTheme(): Theme {
-  return {
-    name: "sujian",
-    type: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
-    palette: readStyleColors(),
-    cssVar: {
-      "--bgcolor": cssColor("--bg"),
-      "--root-bgcolor": cssColor("--text-1"),
-      "--root-color": cssColor("--surface"),
-      "--main-bgcolor": cssColor("--surface"),
-      "--main-color": cssColor("--border"),
-      "--color": cssColor("--text-1"),
-      "--selected": cssColor("--accent"),
-      "--panel-bgcolor": cssColor("--surface"),
-      "--panel-color": cssColor("--text-1"),
-      "--panel-border-color": cssColor("--border"),
-    },
-  };
-}
-
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
   return Boolean(
     target.closest(
-      "input, textarea, select, button, a, [contenteditable='true'], [role='button']",
+      "input, textarea, select, button, a, [contenteditable]:not([contenteditable='false']), [role='button']",
     ),
   );
 }
@@ -167,6 +157,7 @@ export function MindmapEditor({
   const aliveRef = useRef(true);
   const exitingRef = useRef(false);
   const styleRef = useRef<HTMLDivElement>(null);
+  const themeRef = useRef<HTMLDivElement>(null);
   const pendingHeadingsRef = useRef<DocumentHeading[]>([]);
 
   const [title, setTitle] = useState(request.title || pageTitle);
@@ -177,6 +168,9 @@ export function MindmapEditor({
   const [styleOpen, setStyleOpen] = useState(false);
   const [styleColor, setStyleColor] = useState("");
   const [fontSize, setFontSize] = useState("");
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [themeId, setThemeId] = useState<MindmapThemeId>("sujian");
+  const [layout, setLayout] = useState<MindmapLayoutId>("side");
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [headingCount, setHeadingCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -308,6 +302,9 @@ export function MindmapEditor({
     setStyleOpen(false);
     setStyleColor("");
     setFontSize("");
+    setThemeOpen(false);
+    setThemeId("sujian");
+    setLayout("side");
 
     let disposed = false;
     let mind: MindElixirInstance | null = null;
@@ -339,13 +336,15 @@ export function MindmapEditor({
       }
 
       const initial = data ?? createMindmapData(startTitle || pageTitle);
+      const initialTheme = resolveMindmapTheme(initial.theme);
+      const initialLayout = layoutFromDirection(initial.direction);
       if (!request.title && loadedTitle) {
         titleRef.current = loadedTitle;
         setTitle(loadedTitle);
       }
       mind = new MindElixir({
         el: mountRef.current,
-        direction: MindElixir.SIDE,
+        direction: layoutDirection(initialLayout),
         editable: true,
         keypress: true,
         toolBar: false,
@@ -354,13 +353,15 @@ export function MindmapEditor({
         // mind-elixir 4.5.2 only binds click selection, inline editing and
         // dragging when overflowHidden is false. The injected stylesheet hides
         // the scrollbars, so keep the default scrolling behaviour.
-        theme: createTheme(),
+        theme: initialTheme.theme,
       });
       const initResult = mind.init(initial);
       if (initResult) {
         throw initResult;
       }
       mindRef.current = mind;
+      setThemeId(initialTheme.id);
+      setLayout(initialLayout);
       mind.bus.addListener("operation", () => scheduleRef.current());
       mind.bus.addListener("selectNode", syncStyle);
       mind.bus.addListener("selectNewNode", syncStyle);
@@ -375,6 +376,8 @@ export function MindmapEditor({
       } catch {
         // Selection is only a convenience; never block editor setup.
       }
+      // Route keyboard shortcuts to the canvas as soon as the editor opens.
+      mind.map.focus({ preventScroll: true });
       if (missing) {
         setLoadMessage(t("editor.mindmap.missingRecreateHint"));
       }
@@ -436,9 +439,30 @@ export function MindmapEditor({
   }, [styleOpen]);
 
   useEffect(() => {
+    if (!themeOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && themeRef.current?.contains(target)) {
+        return;
+      }
+      setThemeOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [themeOpen]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (confirmGenerate) {
+          return;
+        }
+        if (themeOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setThemeOpen(false);
           return;
         }
         if (styleOpen) {
@@ -455,6 +479,44 @@ export function MindmapEditor({
         void handleExit();
         return;
       }
+      if (
+        (event.key === "Tab" || event.key === "Enter") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        if (
+          event.defaultPrevented ||
+          event.isComposing ||
+          confirmGenerate ||
+          isInteractiveTarget(event.target)
+        ) {
+          return;
+        }
+        const current = mindRef.current;
+        if (!current?.currentNode) {
+          return;
+        }
+        if (event.key === "Tab") {
+          if (event.shiftKey) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          void current.addChild().catch((error: unknown) => {
+            notifyError(t("editor.mindmap.nodeActionFailed"), error);
+          });
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        void current
+          .insertSibling(event.shiftKey ? "before" : "after")
+          .catch((error: unknown) => {
+            notifyError(t("editor.mindmap.nodeActionFailed"), error);
+          });
+        return;
+      }
       if (event.key !== "Delete" && event.key !== "Backspace") {
         return;
       }
@@ -466,11 +528,14 @@ export function MindmapEditor({
         return;
       }
       event.preventDefault();
-      void mind.removeNode();
+      event.stopPropagation();
+      void mind.removeNode().catch((error: unknown) => {
+        notifyError(t("editor.mindmap.nodeActionFailed"), error);
+      });
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [confirmGenerate, handleExit, styleOpen]);
+  }, [confirmGenerate, handleExit, styleOpen, themeOpen]);
 
   const applyStyle = useCallback(
     (patch: { color?: string | null; fontSize?: string | null }) => {
@@ -611,6 +676,74 @@ export function MindmapEditor({
     mind.expandNode(current, !expanded);
     scheduleSave();
   }, [scheduleSave]);
+
+  const applyLayout = useCallback(
+    (next: MindmapLayoutId) => {
+      const mind = mindRef.current;
+      if (!mind || next === layout) {
+        return;
+      }
+      // Refresh rebuilds every node element, so re-select the previous node (or
+      // the root) to keep shortcuts and the style panel pointing at live DOM.
+      const selectedId = mind.currentNode?.nodeObj.id ?? mind.nodeData.id;
+      if (next === "side") {
+        // Side mode balances root branches from their existing direction.
+        // Clear the assignments made while every branch lived on one side so
+        // switching back produces an even split again.
+        for (const child of mind.nodeData.children ?? []) {
+          delete child.direction;
+        }
+        mind.initSide();
+      } else if (next === "right") {
+        mind.initRight();
+      } else {
+        mind.initLeft();
+      }
+      setLayout(next);
+      try {
+        const selected = mind.findEle(selectedId);
+        if (selected) {
+          mind.selectNode(selected);
+        }
+      } catch {
+        // Selection restoration is cosmetic.
+      }
+      mind.map.focus({ preventScroll: true });
+      scheduleSave();
+      window.requestAnimationFrame(() => {
+        try {
+          mind.scaleFit();
+        } catch {
+          // Fitting is cosmetic.
+        }
+      });
+    },
+    [layout, scheduleSave],
+  );
+
+  const applyTheme = useCallback(
+    (next: MindmapThemeId) => {
+      const mind = mindRef.current;
+      if (!mind) {
+        return;
+      }
+      const selectedId = mind.currentNode?.nodeObj.id ?? mind.nodeData.id;
+      mind.changeTheme(createMindmapTheme(next));
+      setThemeId(next);
+      setThemeOpen(false);
+      try {
+        const selected = mind.findEle(selectedId);
+        if (selected) {
+          mind.selectNode(selected);
+        }
+      } catch {
+        // Selection restoration is cosmetic.
+      }
+      mind.map.focus({ preventScroll: true });
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
 
   const addChild = useCallback(() => {
     const mind = mindRef.current;
@@ -793,6 +926,84 @@ export function MindmapEditor({
                       </option>
                     ))}
                   </select>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="sujian-mindmap-group">
+            <label
+              className="sujian-mindmap-layout"
+              title={t("editor.mindmap.layout")}
+            >
+              <GitFork size={15} aria-hidden="true" />
+              <select
+                className="sujian-mindmap-layout-select"
+                aria-label={t("editor.mindmap.layout")}
+                value={layout}
+                onChange={(event) =>
+                  applyLayout(event.currentTarget.value as MindmapLayoutId)
+                }
+              >
+                <option value="side">{t("editor.mindmap.layout.side")}</option>
+                <option value="right">{t("editor.mindmap.layout.right")}</option>
+                <option value="left">{t("editor.mindmap.layout.left")}</option>
+              </select>
+            </label>
+            <div className="sujian-mindmap-style-wrap" ref={themeRef}>
+              <button
+                type="button"
+                className={cn("sujian-mindmap-tool", themeOpen && "is-active")}
+                onClick={() => setThemeOpen((value) => !value)}
+                title={t("editor.mindmap.theme")}
+                aria-expanded={themeOpen}
+              >
+                <Brush size={16} aria-hidden="true" />
+                <span>{t("editor.mindmap.theme")}</span>
+              </button>
+              {themeOpen ? (
+                <div
+                  className="sujian-mindmap-theme-panel"
+                  role="dialog"
+                  aria-label={t("editor.mindmap.theme")}
+                >
+                  <p className="sujian-mindmap-style-label">
+                    {t("editor.mindmap.theme")}
+                  </p>
+                  <div className="sujian-mindmap-theme-grid">
+                    {MINDMAP_THEME_IDS.map((id) => {
+                      const option = createMindmapTheme(id);
+                      const label = t(
+                        ("editor.mindmap.theme." + id) as MessageKey,
+                      );
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className={cn(
+                            "sujian-mindmap-theme-option",
+                            themeId === id && "is-active",
+                          )}
+                          onClick={() => applyTheme(id)}
+                          title={label}
+                          aria-pressed={themeId === id}
+                        >
+                          <span
+                            className="sujian-mindmap-theme-dots"
+                            aria-hidden="true"
+                          >
+                            {option.palette.slice(0, 4).map((color, index) => (
+                              <span
+                                key={index}
+                                style={{ backgroundColor: color }}
+                              />
+                            ))}
+                          </span>
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
             </div>
