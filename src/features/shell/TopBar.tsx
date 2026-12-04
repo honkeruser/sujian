@@ -3,6 +3,7 @@ import { MoreMenu } from "../../components/MoreMenu";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
 import { FormatToolbar } from "../editor/FormatToolbar";
+import { InsertMenu } from "../editor/InsertMenu";
 import type {
   EditorFormatCommand,
   EditorFormatState,
@@ -10,6 +11,8 @@ import type {
 import { NotebookSwitcher } from "./NotebookSwitcher";
 
 interface TopBarProps {
+  canInsert: boolean;
+  onInsertImage: () => void;
   canInsertMindmap: boolean;
   onInsertMindmap: () => void;
   canInsertDraw: boolean;
@@ -27,6 +30,8 @@ interface TopBarProps {
 }
 
 export function TopBar({
+  canInsert,
+  onInsertImage,
   canInsertMindmap,
   onInsertMindmap,
   canInsertDraw,
@@ -50,7 +55,20 @@ export function TopBar({
 
       <div className="h-5 w-px shrink-0 bg-line" aria-hidden="true" />
 
-      <div className="flex min-w-0 flex-1 items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <InsertMenu
+          disabled={!canInsert || !formatState.enabled}
+          onInsertTable={(rows, cols) =>
+            onFormatCommand({ type: "insertTable", rows, cols })
+          }
+          onInsertHighlightBlock={() =>
+            onFormatCommand({ type: "insertHighlightBlock" })
+          }
+          onInsertImage={onInsertImage}
+          onInsertMindmap={onInsertMindmap}
+          onInsertDraw={onInsertDraw}
+        />
+        <span className="mx-0.5 h-5 w-px shrink-0 bg-line" aria-hidden="true" />
         <FormatToolbar state={formatState} onCommand={onFormatCommand} />
       </div>
 

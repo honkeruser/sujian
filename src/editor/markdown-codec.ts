@@ -16,6 +16,9 @@ import {
 const NL = "\n";
 const BACKTICK = "`";
 const TASK_MARKER_PATTERN = /^\[([ xX])\]\s+/;
+const HIGHLIGHT_BLOCK_MARKER = /^\[!(?:tip|note|highlight)\]\s*/i;
+const TABLE_BACKGROUND_PATTERN = /^\{bg:([a-z]+)\}\s?/;
+const TABLE_BACKGROUNDS = ["gray", "yellow", "blue", "green", "red"] as const;
 
 function parseExtraAttr(raw: string | null | undefined): Record<string, unknown> {
   if (!raw) {
@@ -176,6 +179,138 @@ function installSujianBlocks(md: MarkdownIt): void {
 }
 
 /**
+ * Recognises GitHub/Obsidian callout blockquotes:
+ *
+ * > [!TIP]
+ * > 内容
+ *
+ * They become a dedicated highlight block node so they can be styled and
+ * edited independently from ordinary quotes.
+ */
+function installHighlightBlocks(md: MarkdownIt): void {
+  md.core.ruler.push("sujian_highlight_blocks", (state) => {
+    const tokens = state.tokens;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const open = tokens[index];
+      if (!open || open.type !== "blockquote_open") {
+        continue;
+      }
+      let depth = 0;
+      let closeIndex = -1;
+      for (let cursor = index; cursor < tokens.length; cursor += 1) {
+        const token = tokens[cursor];
+        if (!token) {
+          continue;
+        }
+        if (token.nesting === 1) {
+          depth += 1;
+        } else if (token.nesting === -1) {
+          depth -= 1;
+          if (depth === 0) {
+            closeIndex = cursor;
+            break;
+          }
+        }
+      }
+      if (closeIndex < 0) {
+        continue;
+      }
+
+      const paragraphOpen = tokens[index + 1];
+      const inline = tokens[index + 2];
+      const paragraphClose = tokens[index + 3];
+      if (
+        !paragraphOpen ||
+        !inline ||
+        !paragraphClose ||
+        paragraphOpen.type !== "paragraph_open" ||
+        inline.type !== "inline" ||
+        paragraphClose.type !== "paragraph_close"
+      ) {
+        continue;
+      }
+      const match = HIGHLIGHT_BLOCK_MARKER.exec(inline.content);
+      if (!match) {
+        continue;
+      }
+
+      open.type = "highlight_block_open";
+      const close = tokens[closeIndex];
+      if (close) {
+        close.type = "highlight_block_close";
+      }
+
+      const rest = inline.content.slice(match[0].length);
+      if (rest.length === 0) {
+        inline.content = "";
+        inline.children = [];
+        tokens.splice(index + 1, 3);
+      } else {
+        inline.content = rest;
+        const children: NonNullable<typeof inline.children> = [];
+        state.md.inline.parse(rest, state.md, state.env, children);
+        inline.children = children;
+      }
+    }
+  });
+}
+
+/**
+ * Reads the optional `{bg:color}` prefix used to persist a table cell
+ * background. The marker is removed before the content is parsed.
+ */
+function installTableBackgrounds(md: MarkdownIt): void {
+  md.core.ruler.push("sujian_table_backgrounds", (state) => {
+    const tokens = state.tokens;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const cell = tokens[index];
+      const tag = cell?.type.replace(/_open$/, "");
+      if (
+        !cell ||
+        (tag !== "th" && tag !== "td") ||
+        cell.nesting !== 1
+      ) {
+        continue;
+      }
+      let inline: (typeof tokens)[number] | null = null;
+      for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
+        const token = tokens[cursor];
+        if (!token) {
+          continue;
+        }
+        if (token.type === "inline") {
+          inline = token;
+          break;
+        }
+        if (token.nesting === -1) {
+          break;
+        }
+      }
+      if (!inline) {
+        continue;
+      }
+      const match = TABLE_BACKGROUND_PATTERN.exec(inline.content);
+      if (!match) {
+        continue;
+      }
+      const background = match[1] ?? "";
+      if (
+        !TABLE_BACKGROUNDS.some((value) => value === background)
+      ) {
+        continue;
+      }
+      cell.attrSet("background", background);
+      const rest = inline.content.slice(match[0].length);
+      inline.content = rest;
+      const first = inline.children?.[0];
+      if (first && first.type === "text") {
+        first.content = rest;
+      }
+    }
+  });
+}
+
+/**
  * Converts bullet lists whose direct items all start with [ ] or [x] into
  * task list tokens. Mixed lists keep their literal markers.
  */
@@ -322,6 +457,8 @@ function createTokenizer(): MarkdownIt {
   installHighlight(md);
   installSujianBlocks(md);
   installTaskLists(md);
+  installHighlightBlocks(md);
+  installTableBackgrounds(md);
   return md;
 }
 
@@ -404,6 +541,7 @@ function createTokenSpecs(): Record<string, ParseSpec> {
         extra: parseExtraAttr(token.attrGet("extra")),
       }),
     },
+    highlight_block: { block: "highlightBlock" },
     table: { block: "table" },
     thead: { ignore: true },
     tbody: { ignore: true },
@@ -413,7 +551,10 @@ function createTokenSpecs(): Record<string, ParseSpec> {
       getAttrs: (token) => {
         const style = token.attrGet("style") ?? "";
         const match = /text-align:\s*(left|center|right)/.exec(style);
-        return { align: match ? (match[1] ?? null) : null };
+        return {
+          align: match ? (match[1] ?? null) : null,
+          background: token.attrGet("background") ?? null,
+        };
       },
     },
     td: {
@@ -421,7 +562,10 @@ function createTokenSpecs(): Record<string, ParseSpec> {
       getAttrs: (token) => {
         const style = token.attrGet("style") ?? "";
         const match = /text-align:\s*(left|center|right)/.exec(style);
-        return { align: match ? (match[1] ?? null) : null };
+        return {
+          align: match ? (match[1] ?? null) : null,
+          background: token.attrGet("background") ?? null,
+        };
       },
     },
     em: { mark: "italic" },
@@ -572,7 +716,12 @@ export function createMarkdownCodec(schema: Schema): MarkdownCodec {
         const temporary = schema.node("doc", null, [
           schema.node("paragraph", null, cell.content),
         ]);
-        return serializer
+        const background =
+          typeof cell.attrs.background === "string" &&
+          cell.attrs.background.length > 0
+            ? "{bg:" + cell.attrs.background + "} "
+            : "";
+        return background + serializer
           .serialize(temporary, { tightLists: true })
           .trim()
           .replace(/\|/g, "\\|")
@@ -652,6 +801,13 @@ export function createMarkdownCodec(schema: Schema): MarkdownCodec {
       state.ensureNewLine();
       state.write(fence);
       state.closeBlock(node);
+    },
+    highlightBlock(state, node) {
+      state.wrapBlock("> ", null, node, () => {
+        state.write("[!TIP]");
+        state.ensureNewLine();
+        state.renderContent(node);
+      });
     },
   };
 
