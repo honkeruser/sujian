@@ -212,6 +212,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const pageFlushRef = useRef<(() => Promise<boolean>) | null>(null);
   const pageInsertMindmapRef = useRef<(() => Promise<void>) | null>(null);
   const pageInsertDrawRef = useRef<(() => Promise<void>) | null>(null);
+  const pagePickImageRef = useRef<(() => void) | null>(null);
   const outlineJumpRef = useRef<((pos: number) => void) | null>(null);
   const revealNonceRef = useRef(0);
   const appearance = useAppearanceStore((state) => state.settings);
@@ -398,6 +399,13 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     [],
   );
 
+  const registerPagePickImage = useCallback(
+    (pick: (() => void) | null) => {
+      pagePickImageRef.current = pick;
+    },
+    [],
+  );
+
   const registerPageFormat = useCallback(
     (apply: ((command: EditorFormatCommand) => void) | null) => {
       formatApplyRef.current = apply;
@@ -470,6 +478,10 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     }
   }, []);
 
+  const handleInsertImage = useCallback(() => {
+    pagePickImageRef.current?.();
+  }, []);
+
   const handleBeforeRestore = useCallback(async (): Promise<boolean> => {
     const flush = pageFlushRef.current;
     return flush ? await flush() : true;
@@ -489,6 +501,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary">
       <TopBar
+        canInsert={Boolean(page)}
+        onInsertImage={handleInsertImage}
         canInsertMindmap={Boolean(page)}
         onInsertMindmap={handleInsertMindmap}
         canInsertDraw={Boolean(page)}
@@ -547,6 +561,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
             registerFlush={registerPageFlush}
             registerInsertMindmap={registerPageInsertMindmap}
             registerInsertDraw={registerPageInsertDraw}
+            registerPickImage={registerPagePickImage}
             registerFormat={registerPageFormat}
             registerOutlineJump={registerOutlineJump}
             revealRequest={revealRequest}

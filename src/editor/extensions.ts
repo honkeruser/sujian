@@ -18,11 +18,12 @@ import {
 import { t } from "../locales/zh-CN";
 import { SujianCodeBlock } from "./extensions/sujian-code-block";
 import { SujianHighlight } from "./extensions/sujian-highlight";
+import { SujianHighlightBlock } from "./extensions/sujian-highlight-block";
 import { SujianImage } from "./extensions/sujian-image";
 import { SearchHighlight } from "./extensions/search-highlight";
 import { SujianShortcuts } from "./extensions/sujian-shortcuts";
 
-function createAlignAttributes() {
+function createCellAttributes() {
   return {
     align: {
       default: null,
@@ -33,6 +34,19 @@ function createAlignAttributes() {
           ? {
               "data-align": attributes.align,
               style: "text-align:" + attributes.align,
+            }
+          : {},
+    },
+    background: {
+      default: null,
+      parseHTML: (element: HTMLElement) =>
+        element.getAttribute("data-background") ?? null,
+      renderHTML: (attributes: Record<string, unknown>) =>
+        typeof attributes.background === "string" &&
+        attributes.background.length > 0
+          ? {
+              "data-background": attributes.background,
+              class: "sujian-cell-background",
             }
           : {},
     },
@@ -50,13 +64,13 @@ export function createEditorExtensions(
   const TableCellInline = TableCell.extend({
     content: "inline*",
     addAttributes() {
-      return { ...this.parent?.(), ...createAlignAttributes() };
+      return { ...this.parent?.(), ...createCellAttributes() };
     },
   });
   const TableHeaderInline = TableHeader.extend({
     content: "inline*",
     addAttributes() {
-      return { ...this.parent?.(), ...createAlignAttributes() };
+      return { ...this.parent?.(), ...createCellAttributes() };
     },
   });
 
@@ -67,6 +81,7 @@ export function createEditorExtensions(
     }),
     SujianCodeBlock,
     SujianHighlight.configure({ multicolor: true }),
+    SujianHighlightBlock,
     Link.configure({
       openOnClick: false,
       autolink: false,
