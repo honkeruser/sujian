@@ -560,7 +560,6 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         canInsertDraw={Boolean(page)}
         onInsertDraw={handleInsertDraw}
         focusMode={focusMode}
-        onToggleFocus={() => setFocusMode((value) => !value)}
         pageWidth={pageWidth}
         onPageWidthChange={handlePageWidthChange}
         onToggleFocus={() => {
