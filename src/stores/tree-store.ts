@@ -42,6 +42,7 @@ interface TreeStore {
   lastPageBySection: Record<string, string>;
   sidebarWidth: number;
   inspectorWidth: number;
+  sectionSidebarCollapsed: boolean;
   focusTitleToken: number;
   load: (settings: WorkspaceSettings) => Promise<void>;
   clear: () => void;
@@ -66,6 +67,7 @@ interface TreeStore {
   ) => Promise<void>;
   setSidebarWidth: (width: number) => void;
   setInspectorWidth: (width: number) => void;
+  setSectionSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 const DEFAULT_SIDEBAR_WIDTH = 260;
@@ -613,6 +615,7 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
   lastPageBySection: {},
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+  sectionSidebarCollapsed: false,
   focusTitleToken: 0,
 
   load: async (settings) => {
@@ -642,6 +645,7 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
           220,
           520,
         ),
+        sectionSidebarCollapsed: settings.sectionSidebarCollapsed ?? false,
       });
     } catch (error) {
       notifyError(t("tree.loadFailed"), error);
@@ -1038,6 +1042,10 @@ export const useTreeStore = create<TreeStore>()((set, get) => ({
 
   setInspectorWidth: (width) => {
     set({ inspectorWidth: clampWidth(width, 220, 520) });
+  },
+
+  setSectionSidebarCollapsed: (collapsed) => {
+    set({ sectionSidebarCollapsed: collapsed });
   },
 
 }));
