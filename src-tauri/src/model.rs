@@ -20,6 +20,10 @@ fn default_editor_line_width() -> u32 {
     760
 }
 
+fn default_page_width() -> String {
+    "standard".to_string()
+}
+
 fn default_editor_line_height() -> f32 {
     1.75
 }
@@ -49,6 +53,8 @@ pub struct WorkspaceSettings {
     pub reading_font: String,
     #[serde(default = "default_editor_line_width")]
     pub editor_line_width: u32,
+    #[serde(default = "default_page_width")]
+    pub page_width: String,
     #[serde(default = "default_editor_line_height")]
     pub editor_line_height: f32,
     #[serde(default = "default_ui_density")]
@@ -81,6 +87,7 @@ impl Default for WorkspaceSettings {
             accent_color: String::new(),
             reading_font: default_reading_font(),
             editor_line_width: default_editor_line_width(),
+            page_width: default_page_width(),
             editor_line_height: default_editor_line_height(),
             ui_density: default_ui_density(),
             corner_radius: default_corner_radius(),
@@ -335,6 +342,7 @@ pub struct WorkspaceSettingsPatch {
     pub accent_color: Option<String>,
     pub reading_font: Option<String>,
     pub editor_line_width: Option<u32>,
+    pub page_width: Option<String>,
     pub editor_line_height: Option<f32>,
     pub ui_density: Option<String>,
     pub corner_radius: Option<u32>,
