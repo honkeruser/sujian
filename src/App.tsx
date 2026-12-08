@@ -9,6 +9,7 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { useGlobalShortcuts } from "./app/shortcuts";
 import { useAppLifecycle } from "./app/use-app-lifecycle";
+import { pageWidthFromSettings, type PageWidth } from "./app/page-width";
 import {
   applyAppearance,
   appearanceFromSettings,
@@ -212,6 +213,9 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const [sectionPreviewOpen, setSectionPreviewOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
+  const [pageWidth, setPageWidth] = useState<PageWidth>(() =>
+    pageWidthFromSettings(workspace.settings.pageWidth),
+  );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -296,6 +300,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
       void storage
         .workspaceSettingsUpdate({
           ...appearancePatch(appearance),
+          pageWidth,
           expandedPaths: expandedKey.length > 0 ? expandedKey.split("\n") : [],
           selectedPath: selectedPath ?? "",
           lastOpenPage: currentPagePath ?? "",
@@ -311,6 +316,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     appearance,
     expandedKey,
     inspectorWidth,
+    pageWidth,
     selectedPath,
     sidebarWidth,
     sectionSidebarCollapsed,
@@ -329,6 +335,10 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const page = location?.page ?? null;
   const pageNotebookName = location?.notebook.name ?? null;
   const pageSectionName = location?.section?.name ?? null;
+
+  const handlePageWidthChange = useCallback((value: PageWidth) => {
+    setPageWidth(value);
+  }, []);
 
   const handleNewPage = useCallback(() => {
     if (activeLocation.section) {
@@ -538,7 +548,10 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     : SECTION_SIDEBAR_WIDTH;
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary">
+    <div
+      className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary"
+      data-view-width={pageWidth}
+    >
       <TopBar
         canInsert={Boolean(page)}
         onInsertImage={handleInsertImage}
@@ -547,6 +560,9 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         canInsertDraw={Boolean(page)}
         onInsertDraw={handleInsertDraw}
         focusMode={focusMode}
+        onToggleFocus={() => setFocusMode((value) => !value)}
+        pageWidth={pageWidth}
+        onPageWidthChange={handlePageWidthChange}
         onToggleFocus={() => {
           setSectionPreviewOpen(false);
           setFocusMode((value) => !value);

@@ -1832,6 +1832,23 @@ button[aria-busy="true"],
   max-width: var(--content-width);
 }
 
+/* 宽屏视图：页面最多 1024px；正文达到 760px 后，左右留白逐步增至 32px。 */
+[data-view-width="wide"] .sujian-page {
+  max-width: 1024px;
+  padding-left: clamp(24px, calc((100% - 760px) / 2), 32px);
+  padding-right: clamp(24px, calc((100% - 760px) / 2), 32px);
+}
+
+[data-view-width="wide"] .sujian-source-wrap.sujian-page {
+  max-width: 100%;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[data-view-width="wide"] .sujian-editor {
+  max-width: 100%;
+}
+
 /* Appearance panel */
 .settings-section-title {
   color: var(--text-2);

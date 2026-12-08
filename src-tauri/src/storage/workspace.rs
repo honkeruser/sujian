@@ -262,6 +262,11 @@ pub fn update_settings(
     if let Some(width) = patch.editor_line_width {
         workspace.settings.editor_line_width = width.clamp(640, 900);
     }
+    if let Some(width) = patch.page_width.as_deref() {
+        if matches!(width, "standard" | "wide") {
+            workspace.settings.page_width = width.to_string();
+        }
+    }
     if let Some(height) = patch.editor_line_height {
         if height.is_finite() {
             workspace.settings.editor_line_height = height.clamp(1.4, 2.0);
@@ -427,6 +432,7 @@ mod tests {
             reading_font: Some("serif".to_string()),
             editor_font_size: Some(18),
             editor_line_width: Some(800),
+            page_width: Some("wide".to_string()),
             editor_line_height: Some(1.8),
             ui_density: Some("compact".to_string()),
             corner_radius: Some(8),
@@ -455,6 +461,7 @@ mod tests {
         assert_eq!(settings.reading_font, "serif");
         assert_eq!(settings.editor_font_size, 18);
         assert_eq!(settings.editor_line_width, 800);
+        assert_eq!(settings.page_width, "wide");
         assert!((settings.editor_line_height - 1.8).abs() < f32::EPSILON);
         assert_eq!(settings.ui_density, "compact");
         assert_eq!(settings.corner_radius, 8);
@@ -467,8 +474,16 @@ mod tests {
         assert_eq!(reopened.settings.reading_font, "serif");
         assert_eq!(reopened.settings.editor_font_size, 18);
         assert_eq!(reopened.settings.editor_line_width, 800);
+        assert_eq!(reopened.settings.page_width, "wide");
         assert_eq!(reopened.settings.ui_density, "compact");
         assert_eq!(reopened.settings.corner_radius, 8);
+
+        let invalid = WorkspaceSettingsPatch {
+            page_width: Some("full".to_string()),
+            ..Default::default()
+        };
+        let settings = update_settings(&storage, &invalid).expect("update settings");
+        assert_eq!(settings.page_width, "wide");
         assert!(reopened.settings.section_sidebar_collapsed);
     }
 }

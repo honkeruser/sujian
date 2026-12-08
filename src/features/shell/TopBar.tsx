@@ -1,4 +1,12 @@
-import { Focus, Minimize2, Network, PenTool } from "lucide-react";
+import {
+  FileText,
+  Focus,
+  Minimize2,
+  MoveHorizontal,
+  Network,
+  PenTool,
+} from "lucide-react";
+import type { PageWidth } from "../../app/page-width";
 import { MoreMenu } from "../../components/MoreMenu";
 import { cn } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
@@ -19,6 +27,8 @@ interface TopBarProps {
   onInsertDraw: () => void;
   focusMode: boolean;
   onToggleFocus: () => void;
+  pageWidth: PageWidth;
+  onPageWidthChange: (value: PageWidth) => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenSearch: () => void;
@@ -38,6 +48,8 @@ export function TopBar({
   onInsertDraw,
   focusMode,
   onToggleFocus,
+  pageWidth,
+  onPageWidthChange,
   inspectorOpen,
   onToggleInspector,
   onOpenSearch,
@@ -94,6 +106,47 @@ export function TopBar({
           <PenTool size={16} aria-hidden="true" />
           <span>{t("editor.draw.insert")}</span>
         </button>
+
+        <div
+          role="group"
+          aria-label={t("layout.pageWidth")}
+          className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={pageWidth === "standard"}
+            aria-label={t("layout.standardWidth")}
+            title={t("layout.standardWidthHint")}
+            onClick={() => onPageWidthChange("standard")}
+            className={cn(
+              "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+              pageWidth === "standard"
+                ? "bg-surface text-primary shadow-[var(--shadow-sm)]"
+                : "text-tertiary hover:text-primary",
+            )}
+          >
+            <FileText size={14} aria-hidden="true" />
+            <span className="hidden 2xl:inline">
+              {t("layout.standardWidth")}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={pageWidth === "wide"}
+            aria-label={t("layout.wideWidth")}
+            title={t("layout.wideWidthHint")}
+            onClick={() => onPageWidthChange("wide")}
+            className={cn(
+              "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+              pageWidth === "wide"
+                ? "bg-surface text-primary shadow-[var(--shadow-sm)]"
+                : "text-tertiary hover:text-primary",
+            )}
+          >
+            <MoveHorizontal size={14} aria-hidden="true" />
+            <span className="hidden 2xl:inline">{t("layout.wideWidth")}</span>
+          </button>
+        </div>
 
         <button
           type="button"

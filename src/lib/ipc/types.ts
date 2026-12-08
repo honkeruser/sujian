@@ -36,6 +36,7 @@ export interface WorkspaceSettings {
   accentColor: string;
   readingFont: string;
   editorLineWidth: number;
+  pageWidth: string;
   editorLineHeight: number;
   uiDensity: string;
   cornerRadius: number;
@@ -139,6 +140,7 @@ export type WorkspaceSettingsPatch = Partial<
     | "accentColor"
     | "readingFont"
     | "editorLineWidth"
+    | "pageWidth"
     | "editorLineHeight"
     | "uiDensity"
     | "cornerRadius"
