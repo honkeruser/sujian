@@ -208,6 +208,25 @@ pub struct PageMeta {
 pub struct PageContent {
     pub meta: PageMeta,
     pub body: String,
+    pub pdf: Option<PdfDocumentInfo>,
+}
+
+fn default_pdf_source_name() -> String {
+    "document.pdf".to_string()
+}
+
+/// Metadata for a PDF-backed page. The binary lives under
+/// .sujian/assets/<page id>/ and is never edited in place; annotations are
+/// stored in a separate JSON sidecar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfDocumentInfo {
+    pub asset: String,
+    pub sha256: String,
+    #[serde(default = "default_pdf_source_name")]
+    pub source_name: String,
+    #[serde(default)]
+    pub imported_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -337,6 +356,27 @@ pub struct InkSaved {
     pub item_count: u32,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfAnnotationsFile {
+    pub file: String,
+    pub page_id: String,
+    pub data: serde_json::Value,
+    pub updated: Option<String>,
+    pub mtime_ms: u64,
+    pub item_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfAnnotationsSaved {
+    pub file: String,
+    pub page_id: String,
+    pub updated: String,
+    pub mtime_ms: u64,
+    pub item_count: u32,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WorkspaceSettingsPatch {
@@ -368,6 +408,7 @@ pub struct PageNode {
     pub created: String,
     pub updated: String,
     pub broken: bool,
+    pub pdf: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

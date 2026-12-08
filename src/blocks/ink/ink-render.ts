@@ -96,7 +96,12 @@ export function invalidateInkPaths(ids?: Iterable<string>): void {
     return;
   }
   for (const id of ids) {
-    PATH_CACHE.delete(id);
+    const prefix = id + "~";
+    for (const key of PATH_CACHE.keys()) {
+      if (key.startsWith(prefix)) {
+        PATH_CACHE.delete(key);
+      }
+    }
   }
 }
 
@@ -152,8 +157,25 @@ function strokeOptions(stroke: InkStroke): StrokeOptions {
   };
 }
 
+function strokeCacheKey(stroke: InkStroke): string {
+  const points = stroke.points;
+  const first = points[0];
+  const last = points[points.length - 1];
+  return [
+    stroke.id,
+    points.length,
+    stroke.tool,
+    stroke.size,
+    first?.[0] ?? 0,
+    first?.[1] ?? 0,
+    last?.[0] ?? 0,
+    last?.[1] ?? 0,
+  ].join("~");
+}
+
 function buildStrokePath(stroke: InkStroke): Path2D {
-  const cached = PATH_CACHE.get(stroke.id);
+  const key = strokeCacheKey(stroke);
+  const cached = PATH_CACHE.get(key);
   if (cached) {
     return cached;
   }
@@ -179,7 +201,7 @@ function buildStrokePath(stroke: InkStroke): Path2D {
   if (PATH_CACHE.size > 8000) {
     PATH_CACHE.clear();
   }
-  PATH_CACHE.set(stroke.id, path);
+  PATH_CACHE.set(key, path);
   return path;
 }
 

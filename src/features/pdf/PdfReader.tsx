@@ -1,0 +1,1163 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { save } from "@tauri-apps/plugin-dialog";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Eraser,
+  FileText,
+  Highlighter,
+  Loader2,
+  Maximize2,
+  Minus,
+  MousePointer2,
+  PanelRight,
+  PenLine,
+  Plus,
+  Redo2,
+  StickyNote,
+  Undo2,
+  X,
+} from "lucide-react";
+import type { PageMeta, PdfDocumentInfo } from "../../lib/storage";
+import * as storage from "../../lib/storage";
+import { t } from "../../locales/zh-CN";
+import { notifyError, notifySuccess } from "../../stores/toast-store";
+import {
+  INK_COLORS,
+  createInkId,
+  type InkColor,
+  type InkItem,
+} from "../../blocks/ink/ink-model";
+import {
+  buildMarkdownSummary,
+  countAnnotations,
+  pageAnnotations,
+  PDF_MARKUP_COLORS,
+  PDF_MARKUP_FILL,
+  PDF_MARKUP_STROKE,
+  type PdfAnnotationPages,
+  type PdfMarkup,
+  type PdfMarkupColor,
+  type PdfMarkupKind,
+  type PdfNote,
+  type PdfSidebarEntry,
+  type PdfTool,
+} from "./pdf-model";
+import { isEncryptedError, pdfjsLib, PDF_ASSET_URLS, sha256Hex } from "./pdf-runtime";
+import { noteNumbers as numberNotes, pageLabel } from "./pdf-ink";
+import { PdfPage, type PdfNoteDraft, type PdfSelectionPayload } from "./PdfPage";
+import { PdfSidebar, type PdfSidebarFilter } from "./PdfSidebar";
+import { usePdfAnnotations } from "./usePdfAnnotations";
+
+interface PdfReaderProps {
+  meta: PageMeta;
+  pdfInfo: PdfDocumentInfo;
+  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+}
+
+interface NoteEditorState {
+  token: number;
+  id: string | null;
+  page: number;
+  x: number;
+  y: number;
+  quote: string;
+  content: string;
+  left: number;
+  top: number;
+}
+
+const DEFAULT_PAGE_WIDTH = 595;
+const DEFAULT_PAGE_HEIGHT = 842;
+const PAGE_GAP = 28;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2.5;
+const ZOOM_STEP = 0.1;
+
+const PEN_SIZES = [1.6, 2.6, 4.2];
+const HIGHLIGHTER_SIZES = [10, 16, 24];
+const ERASER_SIZES = [8, 14, 22];
+
+const TOOLS: { id: PdfTool; label: string; shortcut: string; icon: typeof PenLine }[] = [
+  { id: "select", label: t("pdf.tool.select"), shortcut: "V", icon: MousePointer2 },
+  { id: "pen", label: t("pdf.tool.pen"), shortcut: "P", icon: PenLine },
+  { id: "highlighter", label: t("pdf.tool.highlighter"), shortcut: "H", icon: Highlighter },
+  { id: "eraser", label: t("pdf.tool.eraser"), shortcut: "E", icon: Eraser },
+  { id: "arrow", label: t("pdf.tool.arrow"), shortcut: "A", icon: ArrowUpRight },
+  { id: "note", label: t("pdf.tool.note"), shortcut: "N", icon: StickyNote },
+];
+
+const TOOL_HINTS: Record<PdfTool, string> = {
+  select: t("pdf.hintSelect"),
+  pen: t("pdf.hintPen"),
+  highlighter: t("pdf.hintHighlighter"),
+  eraser: t("pdf.hintEraser"),
+  arrow: t("pdf.hintArrow"),
+  note: t("pdf.hintNote"),
+};
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function safeFileBase(title: string): string {
+  return (
+    title
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\.+$/, "") || "未命名"
+  );
+}
+
+async function writeClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall back to the selection-based copy path used elsewhere in the app.
+    }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  const copied = document.execCommand("copy");
+  document.body.removeChild(area);
+  if (!copied) {
+    throw new Error("clipboard is unavailable");
+  }
+}
+
+function withPage(
+  pages: PdfAnnotationPages,
+  page: number,
+  mutate: (current: ReturnType<typeof pageAnnotations>) => ReturnType<typeof pageAnnotations>,
+): PdfAnnotationPages {
+  const current = pageAnnotations(pages, page);
+  const nextPage = mutate(current);
+  const next = { ...pages };
+  if (
+    nextPage.items.length === 0 &&
+    nextPage.markups.length === 0 &&
+    nextPage.notes.length === 0
+  ) {
+    delete next[String(page)];
+  } else {
+    next[String(page)] = nextPage;
+  }
+  return next;
+}
+
+export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [numPages, setNumPages] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadNonce, setLoadNonce] = useState(0);
+  const [shaMismatch, setShaMismatch] = useState(false);
+  const [pageSizes, setPageSizes] = useState<Record<number, { width: number; height: number }>>({});
+  const [zoom, setZoom] = useState(1);
+  const [fitWidth, setFitWidth] = useState(true);
+  const [tool, setTool] = useState<PdfTool>("select");
+  const [color, setColor] = useState<InkColor>("red");
+  const [sizeLevel, setSizeLevel] = useState(1);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 1180);
+  const [filter, setFilter] = useState<PdfSidebarFilter>("all");
+  const [activePage, setActivePage] = useState(1);
+  const [selection, setSelection] = useState<PdfSelectionPayload | null>(null);
+  const [noteEditor, setNoteEditor] = useState<NoteEditorState | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const frameRef = useRef(0);
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
+
+  const penPx = PEN_SIZES[sizeLevel] ?? 2.6;
+  const highlighterPx = HIGHLIGHTER_SIZES[sizeLevel] ?? 16;
+  const eraserPx = ERASER_SIZES[sizeLevel] ?? 14;
+
+  const flushRef = useRef(store.flush);
+  flushRef.current = store.flush;
+
+  useEffect(() => {
+    setScrollEl(scrollRef.current);
+  }, [loading, pdfDoc]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let task: ReturnType<typeof pdfjsLib.getDocument> | null = null;
+    setLoading(true);
+    setLoadError(null);
+    setPdfDoc(null);
+    setNumPages(0);
+    setProgress(0);
+    setPageSizes({});
+    storage
+      .pdfRead(meta.relPath)
+      .then(async (buffer) => {
+        const actual = await sha256Hex(buffer);
+        if (cancelled) {
+          return;
+        }
+        setShaMismatch(actual !== null && actual !== pdfInfo.sha256);
+        task = pdfjsLib.getDocument({
+          data: new Uint8Array(buffer),
+          cMapUrl: PDF_ASSET_URLS.cMapUrl,
+          cMapPacked: PDF_ASSET_URLS.cMapPacked,
+          standardFontDataUrl: PDF_ASSET_URLS.standardFontDataUrl,
+          isEvalSupported: false,
+        });
+        task.onProgress = (data: { loaded: number; total: number }) => {
+          if (!cancelled && data.total > 0) {
+            setProgress(Math.round((data.loaded / data.total) * 100));
+          }
+        };
+        task.onPassword = () => {
+          if (!cancelled) {
+            setLoadError(t("pdf.encrypted"));
+          }
+          void task?.destroy();
+        };
+        const document = await task.promise;
+        if (cancelled) {
+          void document.destroy();
+          return;
+        }
+        setPdfDoc(document);
+        setNumPages(document.numPages);
+        setLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        setLoading(false);
+        setLoadError(
+          isEncryptedError(error) ? t("pdf.encrypted") : t("pdf.loadFailed"),
+        );
+      });
+    return () => {
+      cancelled = true;
+      void task?.destroy();
+    };
+  }, [meta.relPath, pdfInfo.sha256, loadNonce]);
+
+  useEffect(() => {
+    if (!registerFlush) {
+      return;
+    }
+    registerFlush(async () => {
+      await flushRef.current();
+      return true;
+    });
+    return () => registerFlush(null);
+  }, [registerFlush]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      void flushRef.current();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      void flushRef.current();
+    };
+  }, []);
+
+  const onPageSize = useCallback((page: number, width: number, height: number) => {
+    setPageSizes((current) => {
+      const existing = current[page];
+      if (existing && existing.width === width && existing.height === height) {
+        return current;
+      }
+      return { ...current, [page]: { width, height } };
+    });
+  }, []);
+
+  const maxBaseWidth = useMemo(() => {
+    let widest = DEFAULT_PAGE_WIDTH;
+    for (const size of Object.values(pageSizes)) {
+      widest = Math.max(widest, size.width);
+    }
+    return widest;
+  }, [pageSizes]);
+
+  const applyFit = useCallback(() => {
+    if (!scrollEl) {
+      return;
+    }
+    const available = Math.max(320, scrollEl.clientWidth - 64);
+    const next = clamp(available / maxBaseWidth, 0.45, 2.5);
+    setZoom((current) => (Math.abs(current - next) < 0.001 ? current : next));
+  }, [maxBaseWidth, scrollEl]);
+
+  useEffect(() => {
+    if (fitWidth) {
+      applyFit();
+    }
+  }, [fitWidth, applyFit]);
+
+  useEffect(() => {
+    if (!scrollEl) {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (fitWidth) {
+        applyFit();
+      }
+    });
+    observer.observe(scrollEl);
+    return () => observer.disconnect();
+  }, [scrollEl, fitWidth, applyFit]);
+
+  const zoomBy = useCallback((delta: number) => {
+    setFitWidth(false);
+    setZoom((current) => clamp(current + delta, MIN_ZOOM, MAX_ZOOM));
+  }, []);
+
+  const goToPage = useCallback(
+    (page: number, smooth = true) => {
+      const target = clamp(page, 1, Math.max(1, numPages));
+      setActivePage(target);
+      const element = document.getElementById("sujian-pdf-page-" + target);
+      element?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+    },
+    [numPages],
+  );
+
+  const handleScroll = useCallback(() => {
+    if (frameRef.current !== 0) {
+      return;
+    }
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      const element = scrollRef.current;
+      if (!element) {
+        return;
+      }
+      const y = element.scrollTop + 140;
+      let top = 8;
+      let current = 1;
+      for (let page = 1; page <= numPages; page += 1) {
+        const size = pageSizes[page];
+        const height = (size?.height ?? DEFAULT_PAGE_HEIGHT) * zoom;
+        if (y < top + height) {
+          current = page;
+          break;
+        }
+        top += height + PAGE_GAP;
+        current = page;
+      }
+      setActivePage((value) => (value === current ? value : current));
+    });
+  }, [numPages, pageSizes, zoom]);
+
+  useEffect(() => {
+    return () => {
+      if (frameRef.current !== 0) {
+        cancelAnimationFrame(frameRef.current);
+      }
+    };
+  }, []);
+
+  const flashEntry = useCallback((id: string) => {
+    setFlash(id);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlash(null);
+      flashTimerRef.current = null;
+    }, 1800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleItemsChange = useCallback(
+    (page: number, items: InkItem[]) => {
+      store.commit(withPage(store.pages, page, (current) => ({ ...current, items })));
+    },
+    [store],
+  );
+
+  const handleSelection = useCallback((payload: PdfSelectionPayload | null) => {
+    setSelection(payload);
+  }, []);
+
+  const openNoteEditor = useCallback((note: PdfNote, clientX: number, clientY: number) => {
+    const width = 300;
+    setNoteError(null);
+    setNoteEditor({
+      token: Date.now(),
+      id: note.id,
+      page: note.page,
+      x: note.x,
+      y: note.y,
+      quote: note.quote,
+      content: note.content,
+      left: clamp(clientX - width / 2, 12, window.innerWidth - width - 12),
+      top: clamp(clientY - 40, 72, window.innerHeight - 340),
+    });
+  }, []);
+
+  const handleNoteOpen = useCallback(
+    (note: PdfNote, clientX: number, clientY: number) => {
+      goToPage(note.page, true);
+      openNoteEditor(note, clientX, clientY);
+    },
+    [goToPage, openNoteEditor],
+  );
+
+  const handleNoteDraft = useCallback((draft: PdfNoteDraft) => {
+    const width = 300;
+    setNoteError(null);
+    setNoteEditor({
+      token: Date.now(),
+      id: null,
+      page: draft.page,
+      x: draft.x,
+      y: draft.y,
+      quote: draft.quote,
+      content: "",
+      left: clamp(draft.clientX - width / 2, 12, window.innerWidth - width - 12),
+      top: clamp(draft.clientY - 40, 72, window.innerHeight - 340),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (noteEditor) {
+      noteRef.current?.focus();
+    }
+  }, [noteEditor?.token]);
+
+  const closeNoteEditor = useCallback(() => {
+    setNoteEditor(null);
+    setNoteError(null);
+  }, []);
+
+  const saveNote = useCallback(() => {
+    if (!noteEditor) {
+      return;
+    }
+    const content = noteEditor.content.trim();
+    if (content.length === 0) {
+      setNoteError(t("pdf.noteEmpty"));
+      return;
+    }
+    const now = new Date().toISOString();
+    const next = withPage(store.pages, noteEditor.page, (current) => {
+      if (noteEditor.id) {
+        return {
+          ...current,
+          notes: current.notes.map((note) =>
+            note.id === noteEditor.id
+              ? { ...note, content, updatedAt: now }
+              : note,
+          ),
+        };
+      }
+      const note: PdfNote = {
+        id: createInkId("note"),
+        page: noteEditor.page,
+        x: noteEditor.x,
+        y: noteEditor.y,
+        content,
+        quote: noteEditor.quote,
+        createdAt: now,
+        updatedAt: now,
+        resolved: false,
+      };
+      return { ...current, notes: [...current.notes, note] };
+    });
+    store.commit(next);
+    closeNoteEditor();
+  }, [closeNoteEditor, noteEditor, store]);
+
+  const deleteNote = useCallback(() => {
+    if (!noteEditor?.id) {
+      return;
+    }
+    const id = noteEditor.id;
+    const page = noteEditor.page;
+    store.commit(
+      withPage(store.pages, page, (current) => ({
+        ...current,
+        notes: current.notes.filter((note) => note.id !== id),
+      })),
+    );
+    closeNoteEditor();
+  }, [closeNoteEditor, noteEditor, store]);
+
+  const applyMarkup = useCallback(
+    (kind: PdfMarkupKind, markupColor: PdfMarkupColor) => {
+      if (!selection) {
+        return;
+      }
+      const markup: PdfMarkup = {
+        id: createInkId("mk"),
+        page: selection.page,
+        kind,
+        color: markupColor,
+        rects: selection.rects,
+        text: selection.text,
+        createdAt: new Date().toISOString(),
+        resolved: false,
+      };
+      store.commit(
+        withPage(store.pages, selection.page, (current) => ({
+          ...current,
+          markups: [...current.markups, markup],
+        })),
+      );
+      setSelection(null);
+    },
+    [selection, store],
+  );
+
+  const startSelectionNote = useCallback(() => {
+    if (!selection) {
+      return;
+    }
+    const first = selection.rects[0];
+    if (!first) {
+      return;
+    }
+    handleNoteDraft({
+      page: selection.page,
+      x: clamp(first.x + first.w / 2, 0, 1),
+      y: clamp(first.y + first.h, 0, 1),
+      quote: selection.text,
+      clientX: selection.clientX,
+      clientY: selection.clientY,
+    });
+    setSelection(null);
+  }, [handleNoteDraft, selection]);
+
+  const handleLocate = useCallback(
+    (entry: PdfSidebarEntry) => {
+      goToPage(entry.page, true);
+      flashEntry(entry.id);
+    },
+    [flashEntry, goToPage],
+  );
+
+  const handleSidebarNote = useCallback(
+    (noteId: string, page: number) => {
+      const note = pageAnnotations(store.pages, page).notes.find((item) => item.id === noteId);
+      if (!note) {
+        return;
+      }
+      goToPage(page, true);
+      openNoteEditor(note, window.innerWidth / 2, window.innerHeight / 2);
+    },
+    [goToPage, openNoteEditor, store.pages],
+  );
+
+  const handleDeleteEntry = useCallback(
+    (entry: PdfSidebarEntry) => {
+      if (entry.kind === "ink") {
+        const count = pageAnnotations(store.pages, entry.page).items.length;
+        if (count > 0 && !window.confirm(t("pdf.clearInk") + "？")) {
+          return;
+        }
+        store.commit(
+          withPage(store.pages, entry.page, (current) => ({ ...current, items: [] })),
+        );
+      } else if (entry.kind === "markup") {
+        store.commit(
+          withPage(store.pages, entry.page, (current) => ({
+            ...current,
+            markups: current.markups.filter((markup) => markup.id !== entry.id),
+          })),
+        );
+      } else {
+        store.commit(
+          withPage(store.pages, entry.page, (current) => ({
+            ...current,
+            notes: current.notes.filter((note) => note.id !== entry.id),
+          })),
+        );
+      }
+      if (flash === entry.id) {
+        setFlash(null);
+      }
+    },
+    [flash, store],
+  );
+
+  const handleToggleResolved = useCallback(
+    (entry: PdfSidebarEntry) => {
+      if (entry.kind === "ink") {
+        return;
+      }
+      store.commit(
+        withPage(store.pages, entry.page, (current) =>
+          entry.kind === "markup"
+            ? {
+                ...current,
+                markups: current.markups.map((markup) =>
+                  markup.id === entry.id
+                    ? { ...markup, resolved: !markup.resolved }
+                    : markup,
+                ),
+              }
+            : {
+                ...current,
+                notes: current.notes.map((note) =>
+                  note.id === entry.id
+                    ? { ...note, resolved: !note.resolved, updatedAt: new Date().toISOString() }
+                    : note,
+                ),
+              },
+        ),
+      );
+    },
+    [store],
+  );
+
+  const flatNotes = useMemo(() => {
+    const notes: PdfNote[] = [];
+    for (const page of Object.values(store.pages)) {
+      notes.push(...page.notes);
+    }
+    return notes;
+  }, [store.pages]);
+  const noteNumberMap = useMemo(() => numberNotes(flatNotes), [flatNotes]);
+  const counts = useMemo(() => countAnnotations(store.pages), [store.pages]);
+  const totalAnnotations = counts.ink + counts.markup + counts.notes;
+
+  const markdown = useMemo(
+    () => buildMarkdownSummary(meta.title, pdfInfo.sourceName, numPages, store.pages),
+    [meta.title, numPages, pdfInfo.sourceName, store.pages],
+  );
+
+  const exportSummary = useCallback(async () => {
+    if (totalAnnotations === 0) {
+      notifySuccess(t("pdf.exportEmpty"));
+      return;
+    }
+    setExportOpen(false);
+    setExporting(true);
+    try {
+      const selected = await save({
+        defaultPath: safeFileBase(meta.title) + "-批注摘要.md",
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      });
+      if (!selected) {
+        return;
+      }
+      await storage.pdfSummaryExport(meta.relPath, selected, markdown);
+      notifySuccess(t("pdf.exported"), selected);
+    } catch (error: unknown) {
+      notifyError(t("pdf.exportFailed"), error);
+    } finally {
+      setExporting(false);
+    }
+  }, [markdown, meta.relPath, meta.title, totalAnnotations]);
+
+  const copySummary = useCallback(async () => {
+    setExportOpen(false);
+    try {
+      await writeClipboard(markdown);
+      notifySuccess(t("pdf.copied"));
+    } catch (error: unknown) {
+      notifyError(t("pdf.copyFailed"), error);
+    }
+  }, [markdown]);
+
+  useEffect(() => {
+    if (!exportOpen) {
+      return;
+    }
+    const handler = (event: PointerEvent) => {
+      if (!exportRef.current?.contains(event.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", handler);
+    return () => window.removeEventListener("pointerdown", handler);
+  }, [exportOpen]);
+
+  useEffect(() => {
+    if (tool !== "select") {
+      setSelection(null);
+    }
+  }, [tool]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          store.redo();
+        } else {
+          store.undo();
+        }
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && key === "y") {
+        event.preventDefault();
+        store.redo();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      if (event.key === "Escape") {
+        if (noteEditor) {
+          closeNoteEditor();
+        } else if (selection) {
+          setSelection(null);
+        } else if (exportOpen) {
+          setExportOpen(false);
+        } else if (tool !== "select") {
+          setTool("select");
+        }
+        return;
+      }
+      const found = TOOLS.find((item) => item.shortcut.toLowerCase() === key);
+      if (found) {
+        event.preventDefault();
+        setTool(found.id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closeNoteEditor, exportOpen, noteEditor, selection, store, tool]);
+
+  const saveLabel =
+    store.status === "saving"
+      ? t("pdf.saving")
+      : store.status === "dirty" || store.status === "error"
+        ? t("pdf.unsaved")
+        : t("pdf.saved");
+
+
+  if (loadError) {
+    return (
+      <div className="sujian-pdf-reader">
+        <div className="sujian-pdf-state">
+          <FileText size={34} />
+          <h2>{meta.title}</h2>
+          <p>{loadError}</p>
+          <button type="button" className="sujian-pdf-primary" onClick={() => setLoadNonce((value) => value + 1)}>
+            重试
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading || !pdfDoc) {
+    return (
+      <div className="sujian-pdf-reader">
+        <div className="sujian-pdf-state">
+          <Loader2 size={30} className="sujian-pdf-spin" />
+          <h2>{meta.title}</h2>
+          <p>{t("pdf.loading")} {progress > 0 ? progress + "%" : ""}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sujian-pdf-reader">
+      <header className="sujian-pdf-header">
+        <div className="sujian-pdf-file">
+          <FileText size={18} />
+          <div>
+            <strong>{meta.title}</strong>
+            <span>
+              {pdfInfo.sourceName} · {numPages} 页 · {t("pdf.source")}
+            </span>
+          </div>
+        </div>
+        <div className="sujian-pdf-header-actions">
+          {exporting ? <Loader2 size={15} className="sujian-pdf-spin" /> : null}
+          <div className="sujian-pdf-menu-anchor" ref={exportRef}>
+            <button
+              type="button"
+              className={"sujian-pdf-tool" + (exportOpen ? " is-active" : "")}
+              title={t("pdf.export")}
+              onClick={() => setExportOpen((value) => !value)}
+            >
+              <Download size={16} />
+              <span>{t("pdf.export")}</span>
+            </button>
+            {exportOpen ? (
+              <div className="sujian-pdf-menu">
+                <button type="button" onClick={() => void exportSummary()}>
+                  <Download size={14} />
+                  {t("pdf.exportMarkdown")}
+                </button>
+                <button type="button" onClick={() => void copySummary()}>
+                  <Copy size={14} />
+                  {t("pdf.copyMarkdown")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      <div className="sujian-pdf-toolbar" role="toolbar" aria-label="PDF 批注工具">
+        <div className="sujian-pdf-toolgroup nav">
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.previousPage")}
+            disabled={activePage <= 1}
+            onClick={() => goToPage(activePage - 1)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="sujian-pdf-page-number">
+            {activePage} / {numPages}
+          </span>
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.nextPage")}
+            disabled={activePage >= numPages}
+            onClick={() => goToPage(activePage + 1)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div className="sujian-pdf-toolgroup tools">
+          {TOOLS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={"sujian-pdf-tool" + (tool === item.id ? " is-active" : "")}
+                title={item.label + " (" + item.shortcut + ")"}
+                aria-pressed={tool === item.id}
+                onClick={() => setTool(item.id)}
+              >
+                <Icon size={15} />
+              </button>
+            );
+          })}
+        </div>
+
+        {(tool === "pen" || tool === "highlighter" || tool === "arrow") ? (
+          <div className="sujian-pdf-toolgroup colors">
+            {INK_COLORS.map((ink) => (
+              <button
+                key={ink.id}
+                type="button"
+                className={"sujian-pdf-swatch" + (color === ink.id ? " is-active" : "")}
+                title={ink.id}
+                style={{ background: "var(" + ink.cssVar + ")" }}
+                onClick={() => setColor(ink.id)}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "arrow" ? (
+          <div className="sujian-pdf-toolgroup sizes" title={t("pdf.size")}>
+            {[0, 1, 2].map((level) => (
+              <button
+                key={level}
+                type="button"
+                className={"sujian-pdf-size-dot" + (sizeLevel === level ? " is-active" : "")}
+                title={["细", "中", "粗"][level]}
+                onClick={() => setSizeLevel(level)}
+              >
+                <span style={{ width: 4 + level * 3, height: 4 + level * 3 }} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="sujian-pdf-toolgroup history">
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.undo")}
+            disabled={!store.canUndo}
+            onClick={store.undo}
+          >
+            <Undo2 size={15} />
+          </button>
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.redo")}
+            disabled={!store.canRedo}
+            onClick={store.redo}
+          >
+            <Redo2 size={15} />
+          </button>
+        </div>
+
+        <div className="sujian-pdf-toolgroup zoom">
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.zoomOut")}
+            onClick={() => zoomBy(-ZOOM_STEP)}
+          >
+            <Minus size={14} />
+          </button>
+          <span className="sujian-pdf-zoom-value">{Math.round(zoom * 100)}%</span>
+          <button
+            type="button"
+            className="sujian-pdf-icon-button"
+            title={t("pdf.zoomIn")}
+            onClick={() => zoomBy(ZOOM_STEP)}
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            className={"sujian-pdf-icon-button" + (fitWidth ? " is-active" : "")}
+            title={t("pdf.fitWidth")}
+            onClick={() => {
+              setFitWidth(true);
+              applyFit();
+            }}
+          >
+            <Maximize2 size={14} />
+          </button>
+        </div>
+
+        <div className="sujian-pdf-spacer" />
+
+        <button
+          type="button"
+          className={"sujian-pdf-tool" + (sidebarOpen ? " is-active" : "")}
+          title={t("pdf.toggleSidebar")}
+          onClick={() => setSidebarOpen((value) => !value)}
+        >
+          <PanelRight size={16} />
+          <span>{totalAnnotations}</span>
+        </button>
+      </div>
+
+      <div className="sujian-pdf-body">
+        <div
+          ref={scrollRef}
+          className="sujian-pdf-scroll"
+          onScroll={handleScroll}
+        >
+          {shaMismatch ? (
+            <div className="sujian-pdf-warning">
+              <AlertTriangle size={15} />
+              {t("pdf.shaMismatch")}
+            </div>
+          ) : null}
+          <div className="sujian-pdf-pages">
+            {Array.from({ length: numPages }, (_, index) => {
+              const pageNumber = index + 1;
+              const annotation = pageAnnotations(store.pages, pageNumber);
+              return (
+                <PdfPage
+                  key={loadNonce + "-" + pageNumber}
+                  pdf={pdfDoc}
+                  pageNumber={pageNumber}
+                  zoom={zoom}
+                  tool={tool}
+                  color={color}
+                  penPx={penPx}
+                  highlighterPx={highlighterPx}
+                  eraserPx={eraserPx}
+                  annotations={annotation}
+                  noteNumbers={noteNumberMap}
+                  scrollRoot={scrollEl}
+                  flashId={flash}
+                  onSize={onPageSize}
+                  onSelection={handleSelection}
+                  onItemsChange={handleItemsChange}
+                  onNoteDraft={handleNoteDraft}
+                  onNoteOpen={handleNoteOpen}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        {sidebarOpen ? (
+          <PdfSidebar
+            pages={store.pages}
+            activePage={activePage}
+            filter={filter}
+            onFilter={setFilter}
+            onLocate={handleLocate}
+            onDelete={handleDeleteEntry}
+            onToggleResolved={handleToggleResolved}
+            onOpenNote={handleSidebarNote}
+            onClose={() => setSidebarOpen(false)}
+          />
+        ) : null}
+      </div>
+
+      <footer className="sujian-pdf-footer">
+        <span>{pageLabel(activePage, numPages)}</span>
+        <span className={"sujian-pdf-help tool-" + tool}>{TOOL_HINTS[tool]}</span>
+        <span className={"sujian-pdf-save is-" + store.status} title={store.error ?? undefined}>
+          {store.status === "error" ? (
+            <button type="button" onClick={store.retry}>
+              {saveLabel} · 重试
+            </button>
+          ) : (
+            saveLabel
+          )}
+        </span>
+      </footer>
+
+      {selection && !noteEditor ? (
+        <div
+          className="sujian-pdf-selection-menu"
+          style={{
+            left: clamp(selection.clientX, 170, window.innerWidth - 170),
+            top: clamp(selection.clientY - 12, 76, window.innerHeight - 60),
+          }}
+          onPointerDown={(event) => event.preventDefault()}
+        >
+          <div className="sujian-pdf-selection-colors">
+            {PDF_MARKUP_COLORS.map((markupColor) => (
+              <button
+                key={markupColor}
+                type="button"
+                className="sujian-pdf-markup-dot"
+                title={t("pdf.selectionHighlight") + " · " + markupColor}
+                style={{
+                  background: PDF_MARKUP_FILL[markupColor],
+                  borderColor: PDF_MARKUP_STROKE[markupColor],
+                }}
+                onClick={() => applyMarkup("highlight", markupColor)}
+              />
+            ))}
+          </div>
+          <span className="sujian-pdf-selection-divider" />
+          <button
+            type="button"
+            className="sujian-pdf-selection-action"
+            onClick={() => applyMarkup("underline", "yellow")}
+          >
+            {t("pdf.selectionUnderline")}
+          </button>
+          <button
+            type="button"
+            className="sujian-pdf-selection-action"
+            onClick={() => applyMarkup("strike", "yellow")}
+          >
+            {t("pdf.selectionStrike")}
+          </button>
+          <button
+            type="button"
+            className="sujian-pdf-selection-action"
+            onClick={startSelectionNote}
+          >
+            <StickyNote size={13} />
+            {t("pdf.selectionNote")}
+          </button>
+        </div>
+      ) : null}
+
+      {noteEditor ? (
+        <div
+          className="sujian-pdf-note-editor"
+          style={{ left: noteEditor.left, top: noteEditor.top }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>
+            <span>
+              {t("pdf.kind.note")} · {t("pdf.page")} {noteEditor.page}
+            </span>
+            <button type="button" className="sujian-pdf-icon-button" onClick={closeNoteEditor}>
+              <X size={14} />
+            </button>
+          </header>
+          {noteEditor.quote ? (
+            <blockquote>{noteEditor.quote}</blockquote>
+          ) : null}
+          <textarea
+            ref={noteRef}
+            value={noteEditor.content}
+            placeholder={t("pdf.notePlaceholder")}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setNoteEditor((current) => (current ? { ...current, content: value } : current));
+              setNoteError(null);
+            }}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                event.preventDefault();
+                saveNote();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                closeNoteEditor();
+              }
+            }}
+          />
+          {noteError ? <p className="sujian-pdf-note-error">{noteError}</p> : null}
+          <footer>
+            {noteEditor.id ? (
+              <button type="button" className="sujian-pdf-danger-link" onClick={deleteNote}>
+                {t("pdf.noteDelete")}
+              </button>
+            ) : (
+              <span />
+            )}
+            <div>
+              <button type="button" className="sujian-pdf-secondary" onClick={closeNoteEditor}>
+                {t("common.cancel")}
+              </button>
+              <button type="button" className="sujian-pdf-primary" onClick={saveNote}>
+                <Check size={14} />
+                {t("pdf.noteSave")}
+              </button>
+            </div>
+          </footer>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+

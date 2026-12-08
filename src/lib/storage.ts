@@ -14,6 +14,9 @@ import type {
   NodeKind,
   NodeRef,
   NotebookNode,
+  PdfAnnotationsFile,
+  PdfAnnotationsSaved,
+  PdfDocumentInfo,
   StorageErrorPayload,
   WorkspaceInfo,
   WorkspaceSettings,
@@ -35,6 +38,9 @@ export type {
   NodeKind,
   NodeRef,
   NotebookNode,
+  PdfAnnotationsFile,
+  PdfAnnotationsSaved,
+  PdfDocumentInfo,
   PageNode,
   RecentWorkspace,
   SectionNode,
@@ -79,6 +85,7 @@ export interface PageMeta {
 export interface PageContent {
   meta: PageMeta;
   body: string;
+  pdf: PdfDocumentInfo | null;
 }
 
 export interface TrashEntry {
@@ -307,6 +314,47 @@ export function inkSave(pageId: string, document: unknown): Promise<InkSaved> {
 
 export function inkLoad(pageId: string): Promise<InkFile | null> {
   return call<InkFile | null>("ink_load", { pageId });
+}
+
+export function pdfImport(
+  sectionRelPath: string,
+  sourcePath: string,
+): Promise<PageMeta> {
+  return call<PageMeta>("pdf_import", { sectionRelPath, sourcePath });
+}
+
+export function pdfRead(relPath: string): Promise<ArrayBuffer> {
+  return call<ArrayBuffer>("pdf_read", { relPath });
+}
+
+export function pdfAnnotationsLoad(
+  relPath: string,
+): Promise<PdfAnnotationsFile | null> {
+  return call<PdfAnnotationsFile | null>("pdf_annotations_load", {
+    relPath,
+  });
+}
+
+export function pdfAnnotationsSave(
+  relPath: string,
+  document: unknown,
+): Promise<PdfAnnotationsSaved> {
+  return call<PdfAnnotationsSaved>("pdf_annotations_save", {
+    relPath,
+    document,
+  });
+}
+
+export function pdfSummaryExport(
+  relPath: string,
+  destPath: string,
+  markdown: string,
+): Promise<string> {
+  return call<string>("pdf_summary_export", {
+    relPath,
+    destPath,
+    markdown,
+  });
 }
 
 export function nodeRename(

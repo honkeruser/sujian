@@ -6,13 +6,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::model::{
     AppInfo, AppSettingsView, AppStateView, DrawFile, DrawSaved, HistoryEntry, HistoryPreview,
     IndexStatusView, InkFile, InkSaved, MindmapFile, MindmapSaved, NodeKind, NodeRef, NotebookNode,
-    PageContent, PageMeta, SearchResult, TrashEntry, WorkspaceInfo, WorkspaceSettings,
+    PageContent, PageMeta, PdfAnnotationsFile, PdfAnnotationsSaved, SearchResult, TrashEntry,
+    WorkspaceInfo, WorkspaceSettings,
     WorkspaceSettingsPatch,
 };
 use crate::storage::app_state::{self, AppState};
 use crate::storage::error::StorageError;
 use crate::storage::index::SearchFilters;
-use crate::storage::{assets, backup, export, fs_repo, history, trash, workspace, Storage};
+use crate::storage::{assets, backup, export, fs_repo, history, pdf, trash, workspace, Storage};
 
 async fn run_blocking<T, F>(task: F) -> Result<T, StorageError>
 where
@@ -647,4 +648,70 @@ pub async fn ink_load(
 ) -> Result<Option<InkFile>, StorageError> {
     let storage = acquire(&state)?;
     run_blocking(move || assets::load_ink(&storage, &page_id)).await
+}
+
+#[tauri::command]
+pub async fn pdf_import(
+    state: State<'_, AppState>,
+    section_rel_path: String,
+    source_path: String,
+) -> Result<PageMeta, StorageError> {
+    let storage = acquire(&state)?;
+    let result = run_blocking(move || {
+        pdf::import(&storage, &section_rel_path, &source_path)
+    })
+    .await;
+    match &result {
+        Ok(meta) => log::info!("PDF imported into {}", meta.rel_path),
+        Err(err) => log::warn!("PDF import failed: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn pdf_read(
+    state: State<'_, AppState>,
+    rel_path: String,
+) -> Result<tauri::ipc::Response, StorageError> {
+    let storage = acquire(&state)?;
+    let bytes = run_blocking(move || pdf::read(&storage, &rel_path)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn pdf_annotations_load(
+    state: State<'_, AppState>,
+    rel_path: String,
+) -> Result<Option<PdfAnnotationsFile>, StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || pdf::load_annotations(&storage, &rel_path)).await
+}
+
+#[tauri::command]
+pub async fn pdf_annotations_save(
+    state: State<'_, AppState>,
+    rel_path: String,
+    document: serde_json::Value,
+) -> Result<PdfAnnotationsSaved, StorageError> {
+    let storage = acquire(&state)?;
+    run_blocking(move || pdf::save_annotations(&storage, &rel_path, &document)).await
+}
+
+#[tauri::command]
+pub async fn pdf_summary_export(
+    state: State<'_, AppState>,
+    rel_path: String,
+    dest_path: String,
+    markdown: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    let result = run_blocking(move || {
+        pdf::export_summary(&storage, &rel_path, &dest_path, &markdown)
+    })
+    .await;
+    match &result {
+        Ok(path) => log::info!("PDF summary exported to {path}"),
+        Err(err) => log::warn!("PDF summary export failed: {err}"),
+    }
+    result
 }
