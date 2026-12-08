@@ -298,6 +298,9 @@ pub fn update_settings(
     if let Some(width) = patch.inspector_width {
         workspace.settings.inspector_width = Some(width.clamp(220, 520));
     }
+    if let Some(collapsed) = patch.section_sidebar_collapsed {
+        workspace.settings.section_sidebar_collapsed = collapsed;
+    }
     if let Some(paths) = patch.expanded_paths.as_ref() {
         let mut seen = std::collections::BTreeSet::new();
         let mut cleaned = Vec::new();
@@ -355,6 +358,7 @@ mod tests {
         )
         .expect("create workspace");
         assert_eq!(created.name, "写作");
+        assert!(!created.settings.section_sidebar_collapsed);
         assert!(folder.join(".sujian").join("workspace.json").is_file());
         assert!(folder.join(".sujian").join("assets").is_dir());
         assert!(folder.join(".sujian").join("history").is_dir());
@@ -442,11 +446,13 @@ mod tests {
             last_open_page: Some(String::new()),
             sidebar_width: Some(9_999),
             inspector_width: Some(1),
+            section_sidebar_collapsed: Some(true),
             ..Default::default()
         };
         let settings = update_settings(&storage, &patch).expect("update settings");
         assert_eq!(settings.sidebar_width, Some(560));
         assert_eq!(settings.inspector_width, Some(220));
+        assert!(settings.section_sidebar_collapsed);
         assert_eq!(settings.selected_path.as_deref(), Some("工作/项目"));
         assert_eq!(settings.last_open_page, None);
         assert_eq!(settings.expanded_paths, vec!["工作", "工作/项目"]);
@@ -478,5 +484,6 @@ mod tests {
         };
         let settings = update_settings(&storage, &invalid).expect("update settings");
         assert_eq!(settings.page_width, "wide");
+        assert!(reopened.settings.section_sidebar_collapsed);
     }
 }
