@@ -5,6 +5,7 @@ import * as storage from "../../lib/storage";
 import { t } from "../../locales/zh-CN";
 import { notifyError } from "../../stores/toast-store";
 import { EditorPane, type EditorPaneHandle } from "../editor/EditorPane";
+import { PdfReader } from "../pdf/PdfReader";
 import type {
   EditorFormatCommand,
   EditorFormatState,
@@ -67,9 +68,12 @@ export function PageView({
     if (!registerFlush) {
       return;
     }
+    if (readyContent?.pdf) {
+      return;
+    }
     registerFlush(() => editorRef.current?.flush() ?? Promise.resolve(true));
     return () => registerFlush(null);
-  }, [registerFlush]);
+  }, [registerFlush, readyContent?.pdf]);
 
   useEffect(() => {
     if (!registerInsertMindmap) {
@@ -235,6 +239,17 @@ export function PageView({
         <p className="text-sm text-tertiary">{t("layout.noPage")}</p>
         <p className="text-xs text-tertiary">{t("layout.noPageHint")}</p>
       </div>
+    );
+  }
+
+  if (readyContent?.pdf) {
+    return (
+      <PdfReader
+        key={`${readyContent.meta.relPath}:${reloadToken}`}
+        meta={readyContent.meta}
+        pdfInfo={readyContent.pdf}
+        registerFlush={registerFlush}
+      />
     );
   }
 

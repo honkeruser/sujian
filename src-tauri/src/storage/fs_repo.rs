@@ -12,6 +12,7 @@ use crate::model::{
 
 use super::error::StorageError;
 use super::frontmatter::{self, Frontmatter};
+use super::pdf;
 use super::trash::{TrashMetaFile, TRASH_DIR};
 use super::workspace::now_iso;
 use super::Storage;
@@ -547,6 +548,7 @@ fn read_page_node(path: &Path, rel: &str, stem: &str) -> PageNode {
                 created: fallback_updated.clone(),
                 updated: fallback_updated,
                 broken: true,
+                pdf: false,
             }
         }
     };
@@ -560,6 +562,7 @@ fn read_page_node(path: &Path, rel: &str, stem: &str) -> PageNode {
                 created: fallback_updated.clone(),
                 updated: fallback_updated,
                 broken: true,
+                pdf: false,
             }
         }
     };
@@ -568,6 +571,7 @@ fn read_page_node(path: &Path, rel: &str, stem: &str) -> PageNode {
         || meta.created.trim().is_empty()
         || meta.updated.trim().is_empty();
     fill_missing_frontmatter(&mut meta, stem);
+    let pdf = meta.extra.contains_key("sujianPdf");
     PageNode {
         id: meta.id,
         title: meta.title,
@@ -575,6 +579,7 @@ fn read_page_node(path: &Path, rel: &str, stem: &str) -> PageNode {
         created: meta.created,
         updated: meta.updated,
         broken,
+        pdf,
     }
 }
 
@@ -711,9 +716,11 @@ pub fn read_page(storage: &Storage, rel_path: &str) -> Result<PageContent, Stora
         frontmatter.title = stem.clone();
     }
 
+    let pdf = pdf::info_from_frontmatter(&frontmatter);
     Ok(PageContent {
         meta: build_page_meta(&rel, &frontmatter, &stem),
         body: document.body,
+        pdf,
     })
 }
 

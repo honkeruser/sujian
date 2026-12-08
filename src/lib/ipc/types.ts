@@ -111,6 +111,14 @@ export interface PageNode {
   created: string;
   updated: string;
   broken: boolean;
+  pdf: boolean;
+}
+
+export interface PdfDocumentInfo {
+  asset: string;
+  sha256: string;
+  sourceName: string;
+  importedAt: string;
 }
 
 export interface SectionNode {
@@ -204,6 +212,23 @@ export interface InkFile {
   pageId: string;
   data: unknown;
   updated: string | null;
+  mtimeMs: number;
+  itemCount: number;
+}
+
+export interface PdfAnnotationsFile {
+  file: string;
+  pageId: string;
+  data: unknown;
+  updated: string | null;
+  mtimeMs: number;
+  itemCount: number;
+}
+
+export interface PdfAnnotationsSaved {
+  file: string;
+  pageId: string;
+  updated: string;
   mtimeMs: number;
   itemCount: number;
 }
