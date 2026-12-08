@@ -3,6 +3,7 @@ import { useEffect } from "react";
 interface ShortcutHandlers {
   onNewPage: () => void;
   onToggleSidebar: () => void;
+  onToggleSectionSidebar: () => void;
   onOpenSearch: () => void;
   onOpenPalette: () => void;
   onCloseOverlay: () => void;
@@ -23,6 +24,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function useGlobalShortcuts({
   onNewPage,
   onToggleSidebar,
+  onToggleSectionSidebar,
   onOpenSearch,
   onOpenPalette,
   onCloseOverlay,
@@ -51,6 +53,12 @@ export function useGlobalShortcuts({
         return;
       }
 
+      if (modifier && !event.altKey && event.shiftKey && key === "b") {
+        event.preventDefault();
+        onToggleSectionSidebar();
+        return;
+      }
+
       if (modifier && !event.altKey && !event.shiftKey && key === "k") {
         event.preventDefault();
         onOpenPalette();
@@ -76,5 +84,6 @@ export function useGlobalShortcuts({
     onOpenPalette,
     onOpenSearch,
     onToggleSidebar,
+    onToggleSectionSidebar,
   ]);
 }

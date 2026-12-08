@@ -69,6 +69,8 @@ pub struct WorkspaceSettings {
     pub sidebar_width: Option<u32>,
     #[serde(default)]
     pub inspector_width: Option<u32>,
+    #[serde(default)]
+    pub section_sidebar_collapsed: bool,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -91,6 +93,7 @@ impl Default for WorkspaceSettings {
             selected_path: None,
             sidebar_width: None,
             inspector_width: None,
+            section_sidebar_collapsed: false,
             extra: BTreeMap::new(),
         }
     }
@@ -345,6 +348,7 @@ pub struct WorkspaceSettingsPatch {
     pub selected_path: Option<String>,
     pub sidebar_width: Option<u32>,
     pub inspector_width: Option<u32>,
+    pub section_sidebar_collapsed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
