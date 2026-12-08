@@ -28,6 +28,7 @@ import {
   Download,
   FileCode2,
   FileText,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -245,6 +246,11 @@ function PageRow({
 
       {!editing ? (
         <>
+          {page.pdf ? (
+            <span className="shrink-0 rounded border border-line bg-surface-2 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-tertiary">
+              PDF
+            </span>
+          ) : null}
           <span className="shrink-0 text-[10px] text-tertiary group-hover:hidden">
             {formatTreeTime(page.updated)}
           </span>
@@ -282,6 +288,7 @@ export function PageList() {
   const reload = useTreeStore((state) => state.reload);
   const workspace = useWorkspaceStore((state) => state.workspace);
   const density = useAppearanceStore((state) => state.settings.density);
+  const [pdfImporting, setPdfImporting] = useState(false);
 
   const { notebook, section } = resolveActiveLocation(
     notebooks,
@@ -540,6 +547,34 @@ export function PageList() {
 
   const hasFilter = filter.trim().length > 0;
 
+  const importPdf = useCallback(async () => {
+    if (!section || pdfImporting) {
+      if (!section) {
+        notifyError(t("pdf.importFailed"), new Error(t("pdf.selectSectionHint")));
+      }
+      return;
+    }
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (!selected || Array.isArray(selected)) {
+      return;
+    }
+    setPdfImporting(true);
+    try {
+      const created = await storage.pdfImport(section.relPath, selected);
+      await reload();
+      select(created.relPath, "page");
+      notifySuccess(t("pdf.imported"), created.title);
+    } catch (error: unknown) {
+      notifyError(t("pdf.importFailed"), error);
+    } finally {
+      setPdfImporting(false);
+    }
+  }, [pdfImporting, reload, section, select]);
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
@@ -554,21 +589,37 @@ export function PageList() {
             </span>
           ) : null}
         </div>
-        <button
-          type="button"
-          title={t("pageList.addPage")}
-          aria-label={t("pageList.addPage")}
-          disabled={!section}
-          onClick={() => {
-            if (section) {
-              void createPage(section.relPath);
-            }
-          }}
-          className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Plus size={14} aria-hidden="true" />
-          <span>{t("pageList.addPage")}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title={t("pdf.importHint")}
+            aria-label={t("pdf.import")}
+            disabled={!section || pdfImporting}
+            onClick={() => void importPdf()}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {pdfImporting ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Download size={14} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            title={t("pageList.addPage")}
+            aria-label={t("pageList.addPage")}
+            disabled={!section}
+            onClick={() => {
+              if (section) {
+                void createPage(section.relPath);
+              }
+            }}
+            className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>{t("pageList.addPage")}</span>
+          </button>
+        </div>
       </div>
 
       <div className="shrink-0 px-2 pt-2">
@@ -750,6 +801,14 @@ export function PageList() {
                     onClick={() => void createPage(section.relPath)}
                   >
                     {t("tree.newPage")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="mt-2"
+                    leadingIcon={<Download size={15} aria-hidden="true" />}
+                    onClick={() => void importPdf()}
+                  >
+                    {t("pdf.import")}
                   </Button>
                 </>
               ) : (

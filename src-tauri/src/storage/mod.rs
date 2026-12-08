@@ -7,6 +7,7 @@ pub mod frontmatter;
 pub mod fs_repo;
 pub mod history;
 pub mod index;
+pub mod pdf;
 pub mod trash;
 pub mod workspace;
 

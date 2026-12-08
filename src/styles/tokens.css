@@ -45,6 +45,8 @@
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   --draw-canvas-bg: #ffffff;
+  --pdf-paper: #ffffff;
+  --pdf-paper-edge: #d9d6ce;
   --draw-stroke: #1f1f1f;
   --draw-arrow: #66625b;
   --draw-fill-blue: #e7f5ff;

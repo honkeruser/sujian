@@ -26,6 +26,7 @@ const notebooks: NotebookNode[] = [
             created: "2026-11-01T00:00:00Z",
             updated: "2026-12-01T00:00:00Z",
             broken: false,
+            pdf: false,
           },
           {
             id: "p-2",
@@ -34,6 +35,7 @@ const notebooks: NotebookNode[] = [
             created: "2026-11-01T00:00:00Z",
             updated: "2026-11-20T00:00:00Z",
             broken: false,
+            pdf: false,
           },
         ],
       },
