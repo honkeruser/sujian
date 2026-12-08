@@ -46,6 +46,7 @@ export interface WorkspaceSettings {
   selectedPath: string | null;
   sidebarWidth: number | null;
   inspectorWidth: number | null;
+  sectionSidebarCollapsed: boolean;
 }
 
 export interface WorkspaceInfo {
@@ -148,6 +149,7 @@ export type WorkspaceSettingsPatch = Partial<
     | "selectedPath"
     | "sidebarWidth"
     | "inspectorWidth"
+    | "sectionSidebarCollapsed"
   >
 >;
 
