@@ -50,6 +50,7 @@ import { notifyError } from "./stores/toast-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
 const SECTION_SIDEBAR_WIDTH = 208;
+const SECTION_SIDEBAR_RAIL_WIDTH = 44;
 
 export function App() {
   const screen = useWorkspaceStore((state) => state.screen);
@@ -187,12 +188,18 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const activeSectionPath = useTreeStore((state) => state.activeSectionPath);
   const sidebarWidth = useTreeStore((state) => state.sidebarWidth);
   const inspectorWidth = useTreeStore((state) => state.inspectorWidth);
+  const sectionSidebarCollapsed = useTreeStore(
+    (state) => state.sectionSidebarCollapsed,
+  );
   const focusTitleToken = useTreeStore((state) => state.focusTitleToken);
   const load = useTreeStore((state) => state.load);
   const reload = useTreeStore((state) => state.reload);
   const clear = useTreeStore((state) => state.clear);
   const setSidebarWidth = useTreeStore((state) => state.setSidebarWidth);
   const setInspectorWidth = useTreeStore((state) => state.setInspectorWidth);
+  const setSectionSidebarCollapsed = useTreeStore(
+    (state) => state.setSectionSidebarCollapsed,
+  );
   const renamePageTitle = useTreeStore((state) => state.renamePageTitle);
   const createPage = useTreeStore((state) => state.createPage);
   const createPageForNotebook = useTreeStore(
@@ -202,6 +209,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const openWorkspace = useWorkspaceStore((state) => state.openWorkspace);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sectionPreviewOpen, setSectionPreviewOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -293,6 +301,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
           lastOpenPage: currentPagePath ?? "",
           sidebarWidth,
           inspectorWidth,
+          sectionSidebarCollapsed,
         })
         .catch((error) => notifyError("保存界面状态失败", error));
     }, 450);
@@ -304,6 +313,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     inspectorWidth,
     selectedPath,
     sidebarWidth,
+    sectionSidebarCollapsed,
     treeStatus,
   ]);
 
@@ -331,6 +341,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   }, [activeLocation, createPage, createPageForNotebook]);
 
   const toggleSidebar = useCallback(() => {
+    setSectionPreviewOpen(false);
     if (focusMode) {
       setFocusMode(false);
       setSidebarOpen(true);
@@ -338,6 +349,29 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     }
     setSidebarOpen((value) => !value);
   }, [focusMode]);
+
+  const handleSectionPreviewOpen = useCallback(() => {
+    setSectionPreviewOpen(true);
+  }, []);
+
+  const handleSectionPreviewClose = useCallback(() => {
+    setSectionPreviewOpen(false);
+  }, []);
+
+  const collapseSectionSidebar = useCallback(() => {
+    setSectionPreviewOpen(false);
+    setSectionSidebarCollapsed(true);
+  }, [setSectionSidebarCollapsed]);
+
+  const expandSectionSidebar = useCallback(() => {
+    setSectionPreviewOpen(false);
+    setSectionSidebarCollapsed(false);
+  }, [setSectionSidebarCollapsed]);
+
+  const toggleSectionSidebar = useCallback(() => {
+    setSectionPreviewOpen(false);
+    setSectionSidebarCollapsed(!sectionSidebarCollapsed);
+  }, [sectionSidebarCollapsed, setSectionSidebarCollapsed]);
 
   const openPalette = useCallback(() => {
     setSettingsOpen(false);
@@ -362,6 +396,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     setPaletteOpen(false);
     setSearchOpen(false);
     setSettingsOpen(false);
+    setSectionPreviewOpen(false);
   }, []);
 
   const handleToggleInspector = useCallback(() => {
@@ -490,6 +525,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   useGlobalShortcuts({
     onNewPage: handleNewPage,
     onToggleSidebar: toggleSidebar,
+    onToggleSectionSidebar: toggleSectionSidebar,
     onOpenSearch: openSearch,
     onOpenPalette: openPalette,
     onCloseOverlay: closeOverlays,
@@ -497,6 +533,9 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
 
   const showSidebar = sidebarOpen && !focusMode;
   const showInspector = inspectorOpen && !focusMode;
+  const sectionSidebarWidth = sectionSidebarCollapsed
+    ? SECTION_SIDEBAR_RAIL_WIDTH
+    : SECTION_SIDEBAR_WIDTH;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary">
@@ -508,7 +547,10 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         canInsertDraw={Boolean(page)}
         onInsertDraw={handleInsertDraw}
         focusMode={focusMode}
-        onToggleFocus={() => setFocusMode((value) => !value)}
+        onToggleFocus={() => {
+          setSectionPreviewOpen(false);
+          setFocusMode((value) => !value);
+        }}
         inspectorOpen={showInspector}
         onToggleInspector={handleToggleInspector}
         onOpenSearch={openSearch}
@@ -523,24 +565,31 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         <div
           aria-hidden={!showSidebar}
           className={
-            "flex h-full shrink-0 overflow-hidden bg-app transition-[width,opacity] duration-150 ease-out " +
+            "flex h-full shrink-0 bg-app transition-[width,opacity] duration-[240ms] ease-[cubic-bezier(0.22,0.61,0.36,1)] " +
             (showSidebar
               ? "border-r border-line opacity-100"
               : "pointer-events-none border-transparent opacity-0")
           }
           style={{
             width: showSidebar
-              ? sidebarWidth + SECTION_SIDEBAR_WIDTH + 6
+              ? sidebarWidth + sectionSidebarWidth + 6 + 1
               : 0,
           }}
         >
           <div
-            className="flex h-full"
-            style={{ width: sidebarWidth + SECTION_SIDEBAR_WIDTH + 6 }}
+            className="flex h-full transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,0.61,0.36,1)]"
+            style={{ width: sidebarWidth + sectionSidebarWidth + 6 }}
           >
             {showSidebar ? (
               <>
-                <SectionSidebar />
+                <SectionSidebar
+                  collapsed={sectionSidebarCollapsed}
+                  previewOpen={sectionPreviewOpen}
+                  onCollapse={collapseSectionSidebar}
+                  onExpand={expandSectionSidebar}
+                  onPreviewOpen={handleSectionPreviewOpen}
+                  onPreviewClose={handleSectionPreviewClose}
+                />
                 <PageList />
                 <ResizeHandle
                   label={t("layout.pageListResize")}
