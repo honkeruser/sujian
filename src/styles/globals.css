@@ -2680,32 +2680,20 @@ button[aria-busy="true"],
 
 .sujian-pdf-markup-layer {
   inset: 0;
+  mix-blend-mode: multiply;
   pointer-events: none;
   position: absolute;
   z-index: 5;
 }
 
 .sujian-pdf-markup {
-  mix-blend-mode: multiply;
   pointer-events: none;
   position: absolute;
 }
 
-:root[data-theme="dark"] .sujian-pdf-markup {
-  mix-blend-mode: screen;
-}
-
 .sujian-pdf-markup.is-highlight {
-  border-radius: 2px;
-  opacity: 0.72;
-}
-
-.sujian-pdf-markup.is-underline {
-  mix-blend-mode: normal;
-}
-
-.sujian-pdf-markup.is-strike {
-  mix-blend-mode: normal;
+  background: color-mix(in srgb, var(--markup-pen, var(--hl-yellow-bg)) 44%, transparent);
+  border-radius: 4px 7px 5px 8px;
 }
 
 .sujian-pdf-markup.is-resolved {
