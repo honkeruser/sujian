@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -29,6 +30,7 @@ import type { OutlineHeading } from "./features/outline/outline-model";
 import { Inspector, type InspectorTab } from "./features/shell/Inspector";
 import { PageView } from "./features/shell/PageView";
 import { PageList } from "./features/shell/PageList";
+import { PaperBackgroundPanel } from "./features/shell/PaperBackgroundPanel";
 import { SectionSidebar } from "./features/shell/SectionSidebar";
 import { TopBar } from "./features/shell/TopBar";
 import {
@@ -131,6 +133,20 @@ function WelcomeFlow() {
   );
 }
 
+function paperImageMime(path: string): string {
+  const extension = path.split(".").pop()?.toLowerCase();
+  if (extension === "jpg" || extension === "jpeg") {
+    return "image/jpeg";
+  }
+  if (extension === "webp") {
+    return "image/webp";
+  }
+  if (extension === "gif") {
+    return "image/gif";
+  }
+  return "image/png";
+}
+
 function ResizeHandle({
   label,
   edge,
@@ -220,6 +236,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [paperPanelOpen, setPaperPanelOpen] = useState(false);
+  const [paperImageUrl, setPaperImageUrl] = useState("");
   const [pageReloadToken, setPageReloadToken] = useState(0);
   const pageFlushRef = useRef<(() => Promise<boolean>) | null>(null);
   const pageInsertMindmapRef = useRef<(() => Promise<void>) | null>(null);
@@ -269,6 +287,40 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
   }, [appearance]);
+
+  useEffect(() => {
+    const relPath = appearance.paper.image;
+    if (!relPath) {
+      setPaperImageUrl("");
+      return;
+    }
+    let cancelled = false;
+    let objectUrl = "";
+    void storage
+      .imageRead(relPath)
+      .then((buffer) => {
+        if (cancelled) {
+          return;
+        }
+        objectUrl = URL.createObjectURL(
+          new Blob([buffer], { type: paperImageMime(relPath) }),
+        );
+        setPaperImageUrl(objectUrl);
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        setPaperImageUrl("");
+        notifyError(t("paper.imageLoadFailed"), error);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [appearance.paper.image]);
 
   useEffect(() => {
     if (currentPagePath) {
@@ -384,12 +436,14 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   }, [sectionSidebarCollapsed, setSectionSidebarCollapsed]);
 
   const openPalette = useCallback(() => {
+    setPaperPanelOpen(false);
     setSettingsOpen(false);
     setSearchOpen(false);
     setPaletteOpen(true);
   }, []);
 
   const openSearch = useCallback(() => {
+    setPaperPanelOpen(false);
     setSettingsOpen(false);
     setPaletteOpen(false);
     setTrashOpen(false);
@@ -397,12 +451,14 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   }, []);
 
   const openSettings = useCallback(() => {
+    setPaperPanelOpen(false);
     setPaletteOpen(false);
     setSearchOpen(false);
     setSettingsOpen(true);
   }, []);
 
   const closeOverlays = useCallback(() => {
+    setPaperPanelOpen(false);
     setPaletteOpen(false);
     setSearchOpen(false);
     setSettingsOpen(false);
@@ -562,6 +618,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         focusMode={focusMode}
         pageWidth={pageWidth}
         onPageWidthChange={handlePageWidthChange}
+        paperBackgroundOpen={paperPanelOpen}
+        onTogglePaperBackground={() => setPaperPanelOpen((value) => !value)}
         onToggleFocus={() => {
           setSectionPreviewOpen(false);
           setFocusMode((value) => !value);
@@ -617,7 +675,21 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
           </div>
         </div>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
+        <main
+          className="paper-surface min-w-0 flex-1 overflow-y-auto"
+          data-paper={appearance.paper.preset}
+          data-paper-tint={appearance.paper.tint}
+          data-paper-scope={appearance.paper.scope}
+          style={
+            {
+              "--paper-strength": appearance.paper.strength + "%",
+              "--paper-gap-scale": appearance.paper.gapScale,
+              "--paper-custom-url": paperImageUrl
+                ? 'url("' + paperImageUrl + '")'
+                : "none",
+            } as CSSProperties
+          }
+        >
           <PageView
             page={page}
             focusToken={focusTitleToken}
@@ -690,6 +762,11 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
           setSettingsOpen(false);
           void openWorkspace(info.path);
         }}
+      />
+      <PaperBackgroundPanel
+        open={paperPanelOpen}
+        onClose={() => setPaperPanelOpen(false)}
+        customImageUrl={paperImageUrl}
       />
       <TrashDialog
         open={trashOpen}

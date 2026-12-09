@@ -1,6 +1,7 @@
 import {
   FileText,
   Focus,
+  Grid3X3,
   Minimize2,
   MoveHorizontal,
   Network,
@@ -29,6 +30,8 @@ interface TopBarProps {
   onToggleFocus: () => void;
   pageWidth: PageWidth;
   onPageWidthChange: (value: PageWidth) => void;
+  paperBackgroundOpen: boolean;
+  onTogglePaperBackground: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   onOpenSearch: () => void;
@@ -50,6 +53,8 @@ export function TopBar({
   onToggleFocus,
   pageWidth,
   onPageWidthChange,
+  paperBackgroundOpen,
+  onTogglePaperBackground,
   inspectorOpen,
   onToggleInspector,
   onOpenSearch,
@@ -147,6 +152,23 @@ export function TopBar({
             <span className="hidden 2xl:inline">{t("layout.wideWidth")}</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          aria-expanded={paperBackgroundOpen}
+          aria-label={t("paper.title")}
+          title={t("paper.title")}
+          onClick={onTogglePaperBackground}
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs",
+            paperBackgroundOpen
+              ? "bg-selected text-accent"
+              : "text-secondary hover:bg-subtle hover:text-primary",
+          )}
+        >
+          <Grid3X3 size={16} aria-hidden="true" />
+          <span className="hidden 2xl:inline">{t("paper.title")}</span>
+        </button>
 
         <button
           type="button"

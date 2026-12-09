@@ -37,6 +37,12 @@ export interface WorkspaceSettings {
   readingFont: string;
   editorLineWidth: number;
   pageWidth: string;
+  pageBackground: string;
+  pageBackgroundTint: string;
+  pageBackgroundStrength: number;
+  pageBackgroundGap: number;
+  pageBackgroundScope: string;
+  pageBackgroundImage: string;
   editorLineHeight: number;
   uiDensity: string;
   cornerRadius: number;
@@ -149,6 +155,12 @@ export type WorkspaceSettingsPatch = Partial<
     | "readingFont"
     | "editorLineWidth"
     | "pageWidth"
+    | "pageBackground"
+    | "pageBackgroundTint"
+    | "pageBackgroundStrength"
+    | "pageBackgroundGap"
+    | "pageBackgroundScope"
+    | "pageBackgroundImage"
     | "editorLineHeight"
     | "uiDensity"
     | "cornerRadius"

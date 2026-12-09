@@ -267,6 +267,63 @@ pub fn update_settings(
             workspace.settings.page_width = width.to_string();
         }
     }
+    if let Some(preset) = patch.page_background.as_deref() {
+        if matches!(
+            preset,
+            "none"
+                | "ruled"
+                | "letter"
+                | "grid"
+                | "grid-lg"
+                | "dots"
+                | "vert"
+                | "kraft"
+                | "rice"
+                | "linen"
+                | "aged"
+                | "mist"
+                | "dusk"
+                | "custom"
+        ) {
+            workspace.settings.page_background = preset.to_string();
+        }
+    }
+    if let Some(tint) = patch.page_background_tint.as_deref() {
+        if matches!(tint, "auto" | "paper" | "warm" | "grey" | "cool" | "kraft") {
+            workspace.settings.page_background_tint = tint.to_string();
+        }
+    }
+    if let Some(strength) = patch.page_background_strength {
+        workspace.settings.page_background_strength = strength.clamp(8, 60);
+    }
+    if let Some(gap) = patch.page_background_gap {
+        if gap.is_finite() {
+            // 只接受三档行距，避免前端传入任意值后难以复现。
+            workspace.settings.page_background_gap = if (gap - 0.8).abs() < 0.1 {
+                0.8
+            } else if (gap - 1.3).abs() < 0.1 {
+                1.3
+            } else {
+                1.0
+            };
+        }
+    }
+    if let Some(scope) = patch.page_background_scope.as_deref() {
+        if matches!(scope, "full" | "sheet") {
+            workspace.settings.page_background_scope = scope.to_string();
+        }
+    }
+    if let Some(image) = patch.page_background_image.as_deref() {
+        let trimmed = image.trim();
+        // 自定义图片只能来自工作区 assets，拒绝绝对路径与父目录跳转。
+        let valid = trimmed.is_empty()
+            || (trimmed.starts_with(".sujian/assets/")
+                && !trimmed.contains("..")
+                && !trimmed.contains('\\'));
+        if valid {
+            workspace.settings.page_background_image = trimmed.to_string();
+        }
+    }
     if let Some(height) = patch.editor_line_height {
         if height.is_finite() {
             workspace.settings.editor_line_height = height.clamp(1.4, 2.0);
@@ -433,6 +490,14 @@ mod tests {
             editor_font_size: Some(18),
             editor_line_width: Some(800),
             page_width: Some("wide".to_string()),
+            page_background: Some("grid".to_string()),
+            page_background_tint: Some("warm".to_string()),
+            page_background_strength: Some(99),
+            page_background_gap: Some(1.3),
+            page_background_scope: Some("sheet".to_string()),
+            page_background_image: Some(
+                ".sujian/assets/paper-background/images/paper.png".to_string(),
+            ),
             editor_line_height: Some(1.8),
             ui_density: Some("compact".to_string()),
             corner_radius: Some(8),
@@ -462,6 +527,15 @@ mod tests {
         assert_eq!(settings.editor_font_size, 18);
         assert_eq!(settings.editor_line_width, 800);
         assert_eq!(settings.page_width, "wide");
+        assert_eq!(settings.page_background, "grid");
+        assert_eq!(settings.page_background_tint, "warm");
+        assert_eq!(settings.page_background_strength, 60);
+        assert!((settings.page_background_gap - 1.3).abs() < f32::EPSILON);
+        assert_eq!(settings.page_background_scope, "sheet");
+        assert_eq!(
+            settings.page_background_image,
+            ".sujian/assets/paper-background/images/paper.png"
+        );
         assert!((settings.editor_line_height - 1.8).abs() < f32::EPSILON);
         assert_eq!(settings.ui_density, "compact");
         assert_eq!(settings.corner_radius, 8);
@@ -475,15 +549,29 @@ mod tests {
         assert_eq!(reopened.settings.editor_font_size, 18);
         assert_eq!(reopened.settings.editor_line_width, 800);
         assert_eq!(reopened.settings.page_width, "wide");
+        assert_eq!(reopened.settings.page_background, "grid");
+        assert_eq!(reopened.settings.page_background_strength, 60);
+        assert_eq!(reopened.settings.page_background_scope, "sheet");
         assert_eq!(reopened.settings.ui_density, "compact");
         assert_eq!(reopened.settings.corner_radius, 8);
 
         let invalid = WorkspaceSettingsPatch {
             page_width: Some("full".to_string()),
+            page_background: Some("plaid".to_string()),
+            page_background_tint: Some("neon".to_string()),
+            page_background_scope: Some("window".to_string()),
+            page_background_image: Some("../outside.png".to_string()),
             ..Default::default()
         };
         let settings = update_settings(&storage, &invalid).expect("update settings");
         assert_eq!(settings.page_width, "wide");
+        assert_eq!(settings.page_background, "grid");
+        assert_eq!(settings.page_background_tint, "warm");
+        assert_eq!(settings.page_background_scope, "sheet");
+        assert_eq!(
+            settings.page_background_image,
+            ".sujian/assets/paper-background/images/paper.png"
+        );
         assert!(reopened.settings.section_sidebar_collapsed);
     }
 }
