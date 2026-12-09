@@ -51,7 +51,18 @@ export interface InkShape {
 
 export type InkItem = InkStroke | InkShape;
 
-export interface InkDocument {
+/**
+ * 手写落笔时正文的排版参考。导出 HTML 时用同一组宽度、字号和行高重新排版，
+ * 手写坐标才能继续落在原来的文字上。旧文件没有这些字段。
+ */
+export interface InkDocumentReference {
+  width?: number;
+  fontSize?: number;
+  lineHeight?: number;
+  fontFamily?: string;
+}
+
+export interface InkDocument extends InkDocumentReference {
   version: number;
   items: InkItem[];
 }
@@ -304,6 +315,46 @@ export function parseInkDocument(value: unknown): InkItem[] {
   return items;
 }
 
+const MAX_FONT_FAMILY_LENGTH = 300;
+
+/** 只保留能安全写进 CSS 的字体栈字符，避免旧数据破坏导出样式。 */
+function normalizeFontFamily(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const cleaned = value
+    .replace(/[;{}<>\\\r\n\t]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_FONT_FAMILY_LENGTH);
+  return cleaned || undefined;
+}
+
+/** 读取旧版没有排版参考的手写文档时返回空对象，调用方自行兜底。 */
+export function parseInkReference(value: unknown): InkDocumentReference {
+  if (!isRecord(value)) {
+    return {};
+  }
+  const reference: InkDocumentReference = {};
+  const width = finite(value.width);
+  if (width !== null && width >= 1 && width <= 20_000) {
+    reference.width = width;
+  }
+  const fontSize = finite(value.fontSize);
+  if (fontSize !== null && fontSize >= 1 && fontSize <= 200) {
+    reference.fontSize = fontSize;
+  }
+  const lineHeight = finite(value.lineHeight);
+  if (lineHeight !== null && lineHeight >= 0.5 && lineHeight <= 5) {
+    reference.lineHeight = lineHeight;
+  }
+  const fontFamily = normalizeFontFamily(value.fontFamily);
+  if (fontFamily) {
+    reference.fontFamily = fontFamily;
+  }
+  return reference;
+}
+
 function round(value: number, digits: number): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
@@ -329,10 +380,30 @@ function serializeItem(item: InkItem): InkItem {
 }
 
 /** 写入磁盘前压缩坐标精度，避免高频采样让 ink.json 迅速膨胀。 */
-export function serializeInkDocument(items: InkItem[]): InkDocument {
-  return {
+export function serializeInkDocument(
+  items: InkItem[],
+  reference: InkDocumentReference = {},
+): InkDocument {
+  const document: InkDocument = {
     version: INK_VERSION,
     items: items.map(serializeItem),
   };
+  const width = finite(reference.width);
+  if (width !== null) {
+    document.width = round(width, 1);
+  }
+  const fontSize = finite(reference.fontSize);
+  if (fontSize !== null) {
+    document.fontSize = round(fontSize, 2);
+  }
+  const lineHeight = finite(reference.lineHeight);
+  if (lineHeight !== null) {
+    document.lineHeight = round(lineHeight, 2);
+  }
+  const fontFamily = normalizeFontFamily(reference.fontFamily);
+  if (fontFamily) {
+    document.fontFamily = fontFamily;
+  }
+  return document;
 }
 
