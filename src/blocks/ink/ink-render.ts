@@ -105,8 +105,10 @@ export function invalidateInkPaths(ids?: Iterable<string>): void {
   }
 }
 
-function strokeOptions(stroke: InkStroke): StrokeOptions {
-  const size = Math.max(0.5, stroke.size);
+/** Canvas 与 SVG 导出共用同一套笔触参数，避免两边画得不一样。 */
+export function strokeOptions(stroke: InkStroke): StrokeOptions {
+  const rawSize = Number.isFinite(stroke.size) ? stroke.size : 3;
+  const size = Math.max(0.5, rawSize);
   const start = { cap: true, taper: 0 };
   const end = { cap: true, taper: 0 };
   if (stroke.tool === "highlighter") {
@@ -205,7 +207,8 @@ function buildStrokePath(stroke: InkStroke): Path2D {
   return path;
 }
 
-function strokeAlpha(stroke: InkStroke): number {
+/** 不同笔种的固定不透明度；图片和 SVG 导出都以此为准。 */
+export function inkStrokeAlpha(stroke: InkStroke): number {
   if (stroke.tool === "highlighter") {
     return 0.4;
   }
@@ -222,7 +225,7 @@ function drawStroke(
 ): void {
   const color = resolveInkColor(stroke.color, palette);
   ctx.save();
-  ctx.globalAlpha = strokeAlpha(stroke);
+  ctx.globalAlpha = inkStrokeAlpha(stroke);
   ctx.fillStyle = color;
   if (stroke.points.length === 1) {
     const point = stroke.points[0];
@@ -239,29 +242,44 @@ function drawStroke(
   ctx.restore();
 }
 
-function arrowHead(
-  ctx: CanvasRenderingContext2D,
-  shape: InkShape,
-): void {
+/** 箭头头部的三个顶点；线段过短时返回空数组，Canvas 和 SVG 共用。 */
+export function inkArrowHeadPoints(shape: InkShape): InkPoint2D[] {
   const dx = shape.x2 - shape.x1;
   const dy = shape.y2 - shape.y1;
   const length = Math.hypot(dx, dy);
   if (length < 1) {
-    return;
+    return [];
   }
   const angle = Math.atan2(dy, dx);
   const head = Math.max(9, shape.size * 3.6);
   const wing = 0.48;
+  return [
+    { x: shape.x2, y: shape.y2 },
+    {
+      x: shape.x2 - head * Math.cos(angle - wing),
+      y: shape.y2 - head * Math.sin(angle - wing),
+    },
+    {
+      x: shape.x2 - head * Math.cos(angle + wing),
+      y: shape.y2 - head * Math.sin(angle + wing),
+    },
+  ];
+}
+
+function arrowHead(ctx: CanvasRenderingContext2D, shape: InkShape): void {
+  const points = inkArrowHeadPoints(shape);
+  const first = points[0];
+  if (!first) {
+    return;
+  }
   ctx.beginPath();
-  ctx.moveTo(shape.x2, shape.y2);
-  ctx.lineTo(
-    shape.x2 - head * Math.cos(angle - wing),
-    shape.y2 - head * Math.sin(angle - wing),
-  );
-  ctx.lineTo(
-    shape.x2 - head * Math.cos(angle + wing),
-    shape.y2 - head * Math.sin(angle + wing),
-  );
+  ctx.moveTo(first.x, first.y);
+  for (let index = 1; index < points.length; index += 1) {
+    const point = points[index];
+    if (point) {
+      ctx.lineTo(point.x, point.y);
+    }
+  }
   ctx.closePath();
   ctx.fill();
 }

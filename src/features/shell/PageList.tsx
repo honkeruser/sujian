@@ -434,6 +434,7 @@ export function PageList() {
       const content = await storage.pageRead(page.relPath);
       const path = await exportPageAsHtml(
         page.relPath,
+        content.meta.id,
         content.meta.title || displayTitle(page.title),
         content.body,
         workspace.settings,

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  INK_VERSION,
+  parseInkDocument,
+  parseInkReference,
+  serializeInkDocument,
+  type InkItem,
+  type InkStroke,
+} from "./ink-model";
+
+function stroke(): InkStroke {
+  return {
+    id: "s-1",
+    type: "stroke",
+    tool: "pen",
+    color: "ink",
+    size: 3,
+    points: [
+      [10, 20, 0.6],
+      [30, 40, 0.8],
+    ],
+  };
+}
+
+describe("ink document reference", () => {
+  it("keeps version 1 and omits reference fields for old documents", () => {
+    const document = serializeInkDocument([stroke()]);
+    expect(document.version).toBe(INK_VERSION);
+    expect(document.items).toHaveLength(1);
+    expect(document).not.toHaveProperty("width");
+    expect(document).not.toHaveProperty("fontSize");
+    expect(document).not.toHaveProperty("lineHeight");
+    expect(document).not.toHaveProperty("fontFamily");
+  });
+
+  it("round-trips width, font size, line height and font family", () => {
+    const document = serializeInkDocument([stroke()], {
+      width: 760.456,
+      fontSize: 16.333,
+      lineHeight: 1.756,
+      fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif',
+    });
+    expect(document.version).toBe(INK_VERSION);
+    expect(document.width).toBe(760.5);
+    expect(document.fontSize).toBe(16.33);
+    expect(document.lineHeight).toBe(1.76);
+    const reference = parseInkReference(document);
+    expect(reference).toEqual({
+      width: 760.5,
+      fontSize: 16.33,
+      lineHeight: 1.76,
+      fontFamily: '"Segoe UI", "Microsoft YaHei UI", sans-serif',
+    });
+  });
+
+  it("reads old ink files without reference fields", () => {
+    const old = { version: 1, items: [stroke()] };
+    expect(parseInkReference(old)).toEqual({});
+    const items = parseInkDocument(old);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.type).toBe("stroke");
+  });
+
+  it("rejects implausible reference values instead of trusting the file", () => {
+    expect(
+      parseInkReference({
+        width: Number.NaN,
+        fontSize: 500,
+        lineHeight: 20,
+        fontFamily: "",
+      }),
+    ).toEqual({});
+    expect(parseInkReference({ width: 0 })).toEqual({});
+    expect(parseInkReference({ width: -10 })).toEqual({});
+  });
+
+  it("sanitizes a font stack that could break out of the CSS declaration", () => {
+    const reference = parseInkReference({
+      fontFamily: 'Segoe UI; } body { color: red } <script>',
+    });
+    expect(reference.fontFamily).toBe("Segoe UI body color: red script");
+    expect(reference.fontFamily).not.toContain(";");
+    expect(reference.fontFamily).not.toContain("<");
+  });
+
+  it("keeps items intact when a reference is attached", () => {
+    const items: InkItem[] = [stroke()];
+    const document = serializeInkDocument(items, { width: 700 });
+    expect(document.width).toBe(700);
+    expect(parseInkDocument(document)).toHaveLength(1);
+    expect(parseInkReference(document).width).toBe(700);
+  });
+});
+
