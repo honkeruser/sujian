@@ -32,6 +32,16 @@ interface PageViewProps {
   onActiveHeadingChange?: (pos: number | null) => void;
   onFormatStateChange?: (state: EditorFormatState) => void;
   onRename: (relPath: string, title: string) => Promise<boolean>;
+  pdfSidebarMode: "docked" | "overlay";
+  pdfSidebarOpen: boolean;
+  onTogglePdfSidebar: () => void;
+  onClosePdfSidebar: () => void;
+  annotationFocus: boolean;
+  onAnnotationFocusChange: (value: boolean) => void;
+  autoFocusStrokes: boolean;
+  onAutoFocusStrokesChange: (value: boolean) => void;
+  manualLayout: boolean;
+  onManualLayoutChange: (value: boolean) => void;
 }
 
 export function PageView({
@@ -49,6 +59,16 @@ export function PageView({
   onActiveHeadingChange,
   onFormatStateChange,
   onRename,
+  pdfSidebarMode,
+  pdfSidebarOpen,
+  onTogglePdfSidebar,
+  onClosePdfSidebar,
+  annotationFocus,
+  onAnnotationFocusChange,
+  autoFocusStrokes,
+  onAutoFocusStrokesChange,
+  manualLayout,
+  onManualLayoutChange,
 }: PageViewProps) {
   const titleRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<EditorPaneHandle>(null);
@@ -249,6 +269,16 @@ export function PageView({
         meta={readyContent.meta}
         pdfInfo={readyContent.pdf}
         registerFlush={registerFlush}
+        sidebarMode={pdfSidebarMode}
+        sidebarOpen={pdfSidebarOpen}
+        onToggleSidebar={onTogglePdfSidebar}
+        onCloseSidebar={onClosePdfSidebar}
+        annotationFocus={annotationFocus}
+        onAnnotationFocusChange={onAnnotationFocusChange}
+        autoFocusStrokes={autoFocusStrokes}
+        onAutoFocusStrokesChange={onAutoFocusStrokesChange}
+        manualLayout={manualLayout}
+        onManualLayoutChange={onManualLayoutChange}
       />
     );
   }

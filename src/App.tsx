@@ -34,6 +34,19 @@ import { PaperBackgroundPanel } from "./features/shell/PaperBackgroundPanel";
 import { SectionSidebar } from "./features/shell/SectionSidebar";
 import { TopBar } from "./features/shell/TopBar";
 import {
+  SECTION_RAIL_WIDTH,
+  SECTION_HANDLE_WIDTH,
+  SECTION_SIDEBAR_WIDTH,
+  computeAdaptiveLayout,
+  computeAnnotationFocusLayout,
+  computeManualLayout,
+} from "./features/shell/adaptive-layout";
+import {
+  readPdfReadingPreferences,
+  writePdfReadingPreferences,
+  type PdfReadingPreferences,
+} from "./features/pdf/pdf-preferences";
+import {
   EMPTY_FORMAT_STATE,
   type EditorFormatCommand,
   type EditorFormatState,
@@ -51,9 +64,6 @@ import { useAppearanceStore } from "./stores/appearance-store";
 import { useTreeStore } from "./stores/tree-store";
 import { notifyError } from "./stores/toast-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
-
-const SECTION_SIDEBAR_WIDTH = 208;
-const SECTION_SIDEBAR_RAIL_WIDTH = 44;
 
 export function App() {
   const screen = useWorkspaceStore((state) => state.screen);
@@ -257,9 +267,41 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const formatApplyRef = useRef<
     ((command: EditorFormatCommand) => void) | null
   >(null);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === "undefined" ? 1280 : window.innerWidth,
+  );
+  const [annotationFocus, setAnnotationFocus] = useState(false);
+  const [pageListOpen, setPageListOpen] = useState(true);
+  const [sectionsDrawerOpen, setSectionsDrawerOpen] = useState(false);
+  const [pageListDrawerOpen, setPageListDrawerOpen] = useState(false);
+  const [inspectorDrawerOpen, setInspectorDrawerOpen] = useState(false);
+  const [pdfSidebarOpen, setPdfSidebarOpen] = useState(true);
+  const [pdfSidebarDrawerOpen, setPdfSidebarDrawerOpen] = useState(false);
+  const [pdfPreferences, setPdfPreferences] = useState<PdfReadingPreferences>(
+    () => readPdfReadingPreferences(),
+  );
 
   useWindowSizeMemory();
   useIndexSync();
+
+  useEffect(() => {
+    let frame = 0;
+    const handleResize = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() =>
+        setViewportWidth(window.innerWidth),
+      );
+    };
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    writePdfReadingPreferences(pdfPreferences);
+  }, [pdfPreferences]);
 
   useEffect(
     () =>
@@ -388,6 +430,96 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const pageNotebookName = location?.notebook.name ?? null;
   const pageSectionName = location?.section?.name ?? null;
 
+  const isPdfPage = Boolean(page?.pdf);
+  const layout = useMemo(() => {
+    const widths = {
+      width: viewportWidth,
+      hasPdf: isPdfPage,
+      pageListWidth: sidebarWidth,
+      inspectorWidth,
+    };
+    if (annotationFocus) {
+      return computeAnnotationFocusLayout(widths);
+    }
+    if (pdfPreferences.manualLayout) {
+      return computeManualLayout({
+        ...widths,
+        sectionsCollapsed: sectionSidebarCollapsed,
+      });
+    }
+    return computeAdaptiveLayout(widths);
+  }, [
+    annotationFocus,
+    inspectorWidth,
+    isPdfPage,
+    pdfPreferences.manualLayout,
+    sectionSidebarCollapsed,
+    sidebarWidth,
+    viewportWidth,
+  ]);
+
+  const showSidebar = sidebarOpen && !focusMode;
+  const showInspector = inspectorOpen && !focusMode;
+  const sectionsDocked = showSidebar && layout.sections !== "hidden";
+  const sectionsHandleVisible = layout.sections === "hidden";
+  const sectionsCollapsed =
+    layout.sections === "rail" || sectionSidebarCollapsed;
+  const sectionDockedWidth = sectionsDocked
+    ? sectionsCollapsed
+      ? SECTION_RAIL_WIDTH
+      : SECTION_SIDEBAR_WIDTH
+    : 0;
+  const pageListDockedVisible =
+    showSidebar && layout.pageList === "docked" && pageListOpen;
+  const pageListDrawerVisible =
+    showSidebar &&
+    layout.pageList === "overlay" &&
+    pageListDrawerOpen &&
+    pageListOpen;
+  const pageListVisible = pageListDockedVisible || pageListDrawerVisible;
+  const pageListDockedWidth = pageListDockedVisible ? sidebarWidth + 6 : 0;
+  const sectionsHandleWidth = sectionsHandleVisible ? SECTION_HANDLE_WIDTH : 0;
+  const leftDocked = showSidebar && (sectionsDocked || pageListDockedVisible);
+  const leftDockedWidth =
+    sectionDockedWidth +
+    pageListDockedWidth +
+    (sectionDockedWidth + pageListDockedWidth > 0 ? 1 : 0) +
+    (leftDocked ? sectionsHandleWidth : 0);
+  const inspectorDocked = showInspector && layout.inspector === "docked";
+  const inspectorDrawerVisible =
+    showInspector && layout.inspector === "overlay" && inspectorDrawerOpen;
+  const inspectorVisible = inspectorDocked || inspectorDrawerVisible;
+  const pdfSidebarVisible =
+    isPdfPage &&
+    pdfSidebarOpen &&
+    (layout.pdfSidebar === "docked" || pdfSidebarDrawerOpen);
+  const anyDrawerOpen =
+    sectionsDrawerOpen ||
+    pageListDrawerVisible ||
+    inspectorDrawerVisible ||
+    (isPdfPage && layout.pdfSidebar === "overlay" && pdfSidebarDrawerOpen);
+
+  useEffect(() => {
+    setAnnotationFocus(false);
+    setSectionsDrawerOpen(false);
+    setPageListDrawerOpen(false);
+    setInspectorDrawerOpen(false);
+    setPdfSidebarDrawerOpen(false);
+  }, [currentPagePath]);
+
+  useEffect(() => {
+    setSectionsDrawerOpen(false);
+    setPageListDrawerOpen(false);
+    setInspectorDrawerOpen(false);
+    setPdfSidebarDrawerOpen(false);
+  }, [
+    layout.inspector,
+    layout.pageList,
+    layout.pdfSidebar,
+    layout.sections,
+    viewportWidth,
+  ]);
+
   const handlePageWidthChange = useCallback((value: PageWidth) => {
     setPageWidth(value);
   }, []);
@@ -402,15 +534,28 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     }
   }, [activeLocation, createPage, createPageForNotebook]);
 
+  const closeAllDrawers = useCallback(() => {
+    setSectionsDrawerOpen(false);
+    setPageListDrawerOpen(false);
+    setInspectorDrawerOpen(false);
+    setPdfSidebarDrawerOpen(false);
+  }, []);
+
   const toggleSidebar = useCallback(() => {
     setSectionPreviewOpen(false);
     if (focusMode) {
       setFocusMode(false);
       setSidebarOpen(true);
+      closeAllDrawers();
       return;
     }
-    setSidebarOpen((value) => !value);
-  }, [focusMode]);
+    if (sidebarOpen) {
+      setSidebarOpen(false);
+      return;
+    }
+    setSidebarOpen(true);
+    closeAllDrawers();
+  }, [closeAllDrawers, focusMode, sidebarOpen]);
 
   const handleSectionPreviewOpen = useCallback(() => {
     setSectionPreviewOpen(true);
@@ -420,20 +565,47 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     setSectionPreviewOpen(false);
   }, []);
 
+  const openSectionsDrawer = useCallback(() => {
+    closeAllDrawers();
+    setSectionsDrawerOpen(true);
+  }, [closeAllDrawers]);
+
+  const toggleSectionsDrawer = useCallback(() => {
+    if (sectionsDrawerOpen) {
+      setSectionsDrawerOpen(false);
+      return;
+    }
+    openSectionsDrawer();
+  }, [openSectionsDrawer, sectionsDrawerOpen]);
+
   const collapseSectionSidebar = useCallback(() => {
     setSectionPreviewOpen(false);
+    setSectionsDrawerOpen(false);
     setSectionSidebarCollapsed(true);
   }, [setSectionSidebarCollapsed]);
 
   const expandSectionSidebar = useCallback(() => {
     setSectionPreviewOpen(false);
+    if (layout.sections !== "expanded") {
+      openSectionsDrawer();
+      return;
+    }
     setSectionSidebarCollapsed(false);
-  }, [setSectionSidebarCollapsed]);
+  }, [layout.sections, openSectionsDrawer, setSectionSidebarCollapsed]);
 
   const toggleSectionSidebar = useCallback(() => {
     setSectionPreviewOpen(false);
+    if (layout.sections !== "expanded") {
+      toggleSectionsDrawer();
+      return;
+    }
     setSectionSidebarCollapsed(!sectionSidebarCollapsed);
-  }, [sectionSidebarCollapsed, setSectionSidebarCollapsed]);
+  }, [
+    layout.sections,
+    sectionSidebarCollapsed,
+    setSectionSidebarCollapsed,
+    toggleSectionsDrawer,
+  ]);
 
   const openPalette = useCallback(() => {
     setPaperPanelOpen(false);
@@ -463,16 +635,101 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     setSearchOpen(false);
     setSettingsOpen(false);
     setSectionPreviewOpen(false);
+    setSectionsDrawerOpen(false);
+    setPageListDrawerOpen(false);
+    setInspectorDrawerOpen(false);
+    setPdfSidebarDrawerOpen(false);
+    setAnnotationFocus(false);
   }, []);
 
   const handleToggleInspector = useCallback(() => {
-    if (!inspectorOpen || focusMode) {
+    if (focusMode) {
       setInspectorOpen(true);
       setFocusMode(false);
       return;
     }
-    setInspectorOpen(false);
-  }, [focusMode, inspectorOpen]);
+    if (layout.inspector === "overlay") {
+      if (inspectorDrawerOpen) {
+        setInspectorDrawerOpen(false);
+        return;
+      }
+      setInspectorOpen(true);
+      closeAllDrawers();
+      setInspectorDrawerOpen(true);
+      return;
+    }
+    setInspectorOpen((value) => !value);
+  }, [closeAllDrawers, focusMode, inspectorDrawerOpen, layout.inspector]);
+
+  const togglePageList = useCallback(() => {
+    if (!showSidebar) {
+      setFocusMode(false);
+      setSidebarOpen(true);
+      setPageListOpen(true);
+      closeAllDrawers();
+      if (layout.pageList === "overlay") {
+        setPageListDrawerOpen(true);
+      }
+      return;
+    }
+    if (layout.pageList === "overlay") {
+      if (pageListDrawerOpen) {
+        setPageListDrawerOpen(false);
+        return;
+      }
+      closeAllDrawers();
+      setPageListOpen(true);
+      setPageListDrawerOpen(true);
+      return;
+    }
+    setPageListOpen((value) => !value);
+  }, [closeAllDrawers, layout.pageList, pageListDrawerOpen, showSidebar]);
+
+  const togglePdfSidebar = useCallback(() => {
+    if (layout.pdfSidebar === "overlay") {
+      if (pdfSidebarDrawerOpen) {
+        setPdfSidebarDrawerOpen(false);
+        return;
+      }
+      closeAllDrawers();
+      setPdfSidebarOpen(true);
+      setPdfSidebarDrawerOpen(true);
+      return;
+    }
+    setPdfSidebarOpen((value) => !value);
+  }, [closeAllDrawers, layout.pdfSidebar, pdfSidebarDrawerOpen]);
+
+  const closePdfSidebar = useCallback(() => {
+    if (layout.pdfSidebar === "overlay") {
+      setPdfSidebarDrawerOpen(false);
+      return;
+    }
+    setPdfSidebarOpen(false);
+  }, [layout.pdfSidebar]);
+
+  const handleAnnotationFocusChange = useCallback(
+    (value: boolean) => {
+      setAnnotationFocus(value);
+      if (value) {
+        closeAllDrawers();
+      }
+    },
+    [closeAllDrawers],
+  );
+
+  const handleAutoFocusStrokesChange = useCallback((value: boolean) => {
+    setPdfPreferences((current) => ({ ...current, autoFocus: value }));
+  }, []);
+
+  const handleManualLayoutChange = useCallback((value: boolean) => {
+    setPdfPreferences((current) => ({ ...current, manualLayout: value }));
+  }, []);
+
+  const toggleFocusMode = useCallback(() => {
+    setSectionPreviewOpen(false);
+    closeAllDrawers();
+    setFocusMode((value) => !value);
+  }, [closeAllDrawers]);
 
   const handlePageRestored = useCallback(async () => {
     await reload();
@@ -597,12 +854,6 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     onCloseOverlay: closeOverlays,
   });
 
-  const showSidebar = sidebarOpen && !focusMode;
-  const showInspector = inspectorOpen && !focusMode;
-  const sectionSidebarWidth = sectionSidebarCollapsed
-    ? SECTION_SIDEBAR_RAIL_WIDTH
-    : SECTION_SIDEBAR_WIDTH;
-
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden bg-app text-primary"
@@ -616,15 +867,15 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         canInsertDraw={Boolean(page)}
         onInsertDraw={handleInsertDraw}
         focusMode={focusMode}
+        isPdf={isPdfPage}
+        pageListOpen={pageListVisible}
+        onTogglePageList={togglePageList}
         pageWidth={pageWidth}
         onPageWidthChange={handlePageWidthChange}
         paperBackgroundOpen={paperPanelOpen}
         onTogglePaperBackground={() => setPaperPanelOpen((value) => !value)}
-        onToggleFocus={() => {
-          setSectionPreviewOpen(false);
-          setFocusMode((value) => !value);
-        }}
-        inspectorOpen={showInspector}
+        onToggleFocus={toggleFocusMode}
+        inspectorOpen={inspectorVisible}
         onToggleInspector={handleToggleInspector}
         onOpenSearch={openSearch}
         onOpenPalette={openPalette}
@@ -634,43 +885,63 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         onFormatCommand={handleFormatCommand}
       />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="sujian-workspace relative flex min-h-0 flex-1">
+        {layout.sections === "hidden" ? (
+          <button
+            type="button"
+            className="sujian-section-handle"
+            title={t("layout.sectionsHandleHint")}
+            aria-label={t("layout.sectionsHandle")}
+            aria-expanded={sectionsDrawerOpen}
+            onClick={openSectionsDrawer}
+          >
+            <span>{t("layout.sectionsHandle")}</span>
+            <b aria-hidden="true">›</b>
+          </button>
+        ) : null}
+
         <div
-          aria-hidden={!showSidebar}
+          aria-hidden={!leftDocked}
           className={
             "flex h-full shrink-0 bg-app transition-[width,opacity] duration-[240ms] ease-[cubic-bezier(0.22,0.61,0.36,1)] " +
-            (showSidebar
+            (leftDocked
               ? "border-r border-line opacity-100"
               : "pointer-events-none border-transparent opacity-0")
           }
-          style={{
-            width: showSidebar
-              ? sidebarWidth + sectionSidebarWidth + 6 + 1
-              : 0,
-          }}
+          style={{ width: leftDockedWidth }}
         >
           <div
             className="flex h-full transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,0.61,0.36,1)]"
-            style={{ width: sidebarWidth + sectionSidebarWidth + 6 }}
+            style={{ width: Math.max(0, leftDockedWidth - 1) }}
           >
-            {showSidebar ? (
-              <>
-                <SectionSidebar
-                  collapsed={sectionSidebarCollapsed}
-                  previewOpen={sectionPreviewOpen}
-                  onCollapse={collapseSectionSidebar}
-                  onExpand={expandSectionSidebar}
-                  onPreviewOpen={handleSectionPreviewOpen}
-                  onPreviewClose={handleSectionPreviewClose}
-                />
-                <PageList />
-                <ResizeHandle
-                  label={t("layout.pageListResize")}
-                  edge="left"
-                  width={sidebarWidth}
-                  onChange={setSidebarWidth}
-                />
-              </>
+            {sectionsHandleVisible && leftDocked ? (
+              <div
+                className="h-full shrink-0"
+                style={{ width: SECTION_HANDLE_WIDTH }}
+                aria-hidden="true"
+              />
+            ) : null}
+            {sectionsDocked ? (
+              <SectionSidebar
+                collapsed={sectionsCollapsed}
+                previewOpen={sectionPreviewOpen}
+                onCollapse={collapseSectionSidebar}
+                onExpand={expandSectionSidebar}
+                onPreviewOpen={handleSectionPreviewOpen}
+                onPreviewClose={handleSectionPreviewClose}
+                onSectionSelect={closeAllDrawers}
+              />
+            ) : null}
+            {pageListDockedVisible ? (
+              <PageList onSelectPage={closeAllDrawers} />
+            ) : null}
+            {pageListDockedVisible ? (
+              <ResizeHandle
+                label={t("layout.pageListResize")}
+                edge="left"
+                width={sidebarWidth}
+                onChange={setSidebarWidth}
+              />
             ) : null}
           </div>
         </div>
@@ -705,17 +976,20 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
             onActiveHeadingChange={handleActiveHeadingChange}
             onFormatStateChange={handleFormatStateChange}
             onRename={renamePageTitle}
+            pdfSidebarMode={layout.pdfSidebar}
+            pdfSidebarOpen={pdfSidebarVisible}
+            onTogglePdfSidebar={togglePdfSidebar}
+            onClosePdfSidebar={closePdfSidebar}
+            annotationFocus={annotationFocus}
+            onAnnotationFocusChange={handleAnnotationFocusChange}
+            autoFocusStrokes={pdfPreferences.autoFocus}
+            onAutoFocusStrokesChange={handleAutoFocusStrokesChange}
+            manualLayout={pdfPreferences.manualLayout}
+            onManualLayoutChange={handleManualLayoutChange}
           />
         </main>
 
-        <div
-          aria-hidden={!showInspector}
-          className={
-            "flex h-full shrink-0 overflow-hidden transition-[width,opacity] duration-150 ease-out " +
-            (showInspector ? "opacity-100" : "pointer-events-none opacity-0")
-          }
-          style={{ width: showInspector ? inspectorWidth + 6 : 0 }}
-        >
+        {inspectorDocked ? (
           <div className="flex h-full" style={{ width: inspectorWidth + 6 }}>
             <ResizeHandle
               label={t("layout.inspectorResize")}
@@ -739,7 +1013,78 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
               onOutlineJump={handleOutlineJump}
             />
           </div>
-        </div>
+        ) : null}
+
+        {pageListDrawerVisible ? (
+          <div
+            className="sujian-pagelist-drawer"
+            style={{
+              left: sectionDockedWidth + sectionsHandleWidth,
+              width: sidebarWidth,
+            }}
+            role="dialog"
+            aria-label={t("layout.pageList")}
+          >
+            <PageList onSelectPage={closeAllDrawers} />
+          </div>
+        ) : null}
+
+        {inspectorDrawerVisible ? (
+          <div
+            className="sujian-inspector-drawer"
+            style={{ width: inspectorWidth }}
+            role="dialog"
+            aria-label={t("layout.properties")}
+          >
+            <Inspector
+              page={page}
+              notebookName={pageNotebookName}
+              sectionName={pageSectionName}
+              width={inspectorWidth}
+              tab={inspectorTab}
+              onTabChange={setInspectorTab}
+              onClose={() => setInspectorDrawerOpen(false)}
+              onChanged={reload}
+              onBeforeRestore={handleBeforeRestore}
+              onPageRestored={handlePageRestored}
+              outlineHeadings={outlineHeadings}
+              activeOutlinePos={activeOutlinePos}
+              onOutlineJump={handleOutlineJump}
+            />
+          </div>
+        ) : null}
+
+        {layout.sections !== "expanded" && sectionsDrawerOpen ? (
+          <div
+            className="sujian-sections-drawer"
+            style={{
+              left:
+                layout.sections === "rail"
+                  ? SECTION_RAIL_WIDTH
+                  : SECTION_HANDLE_WIDTH,
+            }}
+            role="dialog"
+            aria-label={t("nav.sections")}
+          >
+            <SectionSidebar
+              collapsed={false}
+              previewOpen={false}
+              onCollapse={collapseSectionSidebar}
+              onExpand={expandSectionSidebar}
+              onPreviewOpen={handleSectionPreviewOpen}
+              onPreviewClose={handleSectionPreviewClose}
+              onSectionSelect={closeAllDrawers}
+            />
+          </div>
+        ) : null}
+
+        {anyDrawerOpen ? (
+          <div
+            className="sujian-drawer-scrim"
+            aria-hidden="true"
+            onClick={closeAllDrawers}
+          />
+        ) : null}
       </div>
 
       <IndexStatusBar />
