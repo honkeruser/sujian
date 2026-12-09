@@ -40,6 +40,26 @@ fn default_auto_save_delay_ms() -> u64 {
     800
 }
 
+fn default_page_background() -> String {
+    "none".to_string()
+}
+
+fn default_page_background_tint() -> String {
+    "auto".to_string()
+}
+
+fn default_page_background_strength() -> u32 {
+    28
+}
+
+fn default_page_background_gap() -> f32 {
+    1.0
+}
+
+fn default_page_background_scope() -> String {
+    "full".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSettings {
@@ -55,6 +75,18 @@ pub struct WorkspaceSettings {
     pub editor_line_width: u32,
     #[serde(default = "default_page_width")]
     pub page_width: String,
+    #[serde(default = "default_page_background")]
+    pub page_background: String,
+    #[serde(default = "default_page_background_tint")]
+    pub page_background_tint: String,
+    #[serde(default = "default_page_background_strength")]
+    pub page_background_strength: u32,
+    #[serde(default = "default_page_background_gap")]
+    pub page_background_gap: f32,
+    #[serde(default = "default_page_background_scope")]
+    pub page_background_scope: String,
+    #[serde(default)]
+    pub page_background_image: String,
     #[serde(default = "default_editor_line_height")]
     pub editor_line_height: f32,
     #[serde(default = "default_ui_density")]
@@ -90,6 +122,12 @@ impl Default for WorkspaceSettings {
             reading_font: default_reading_font(),
             editor_line_width: default_editor_line_width(),
             page_width: default_page_width(),
+            page_background: default_page_background(),
+            page_background_tint: default_page_background_tint(),
+            page_background_strength: default_page_background_strength(),
+            page_background_gap: default_page_background_gap(),
+            page_background_scope: default_page_background_scope(),
+            page_background_image: String::new(),
             editor_line_height: default_editor_line_height(),
             ui_density: default_ui_density(),
             corner_radius: default_corner_radius(),
@@ -386,6 +424,12 @@ pub struct WorkspaceSettingsPatch {
     pub reading_font: Option<String>,
     pub editor_line_width: Option<u32>,
     pub page_width: Option<String>,
+    pub page_background: Option<String>,
+    pub page_background_tint: Option<String>,
+    pub page_background_strength: Option<u32>,
+    pub page_background_gap: Option<f32>,
+    pub page_background_scope: Option<String>,
+    pub page_background_image: Option<String>,
     pub editor_line_height: Option<f32>,
     pub ui_density: Option<String>,
     pub corner_radius: Option<u32>,

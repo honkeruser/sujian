@@ -1,4 +1,11 @@
 import type { WorkspaceSettings } from "../lib/ipc/types";
+import {
+  DEFAULT_PAPER_BACKGROUND,
+  normalizePaperBackground,
+  paperBackgroundFromSettings,
+  paperBackgroundPatch,
+  type PaperBackground,
+} from "./paper-background";
 
 export type AppearanceTheme = "plain" | "ink" | "paper" | "system";
 export type ReadingFont = "system" | "serif" | "song" | "mono";
@@ -13,6 +20,7 @@ export interface AppearanceSettings {
   lineHeight: number;
   density: UiDensity;
   radius: number;
+  paper: PaperBackground;
 }
 
 export interface AccentPreset {
@@ -69,6 +77,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   lineHeight: 1.75,
   density: "comfortable",
   radius: 12,
+  paper: DEFAULT_PAPER_BACKGROUND,
 };
 
 const CACHE_KEY = "sujian.appearance.v1";
@@ -120,6 +129,7 @@ export function appearanceFromSettings(
     lineHeight: clamp(settings.editorLineHeight ?? 1.75, 1.4, 2, 1.75),
     density: normalizeDensity(settings.uiDensity ?? "comfortable"),
     radius: clamp(settings.cornerRadius ?? 12, 0, 16, 12),
+    paper: paperBackgroundFromSettings(settings),
   };
 }
 
@@ -137,6 +147,10 @@ export function updatedAppearance(
     lineHeight: clamp(next.lineHeight, 1.4, 2, current.lineHeight),
     density: normalizeDensity(next.density),
     radius: clamp(next.radius, 0, 16, current.radius),
+    paper: normalizePaperBackground({
+      ...current.paper,
+      ...(patch.paper ?? {}),
+    }),
   };
 }
 
@@ -150,6 +164,7 @@ export function appearancePatch(settings: AppearanceSettings): Partial<Workspace
     editorLineHeight: settings.lineHeight,
     uiDensity: settings.density,
     cornerRadius: settings.radius,
+    ...paperBackgroundPatch(settings.paper),
   };
 }
 
