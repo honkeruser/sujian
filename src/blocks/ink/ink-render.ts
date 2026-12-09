@@ -501,3 +501,59 @@ export function renderOverlayLayer(
   ctx.restore();
 }
 
+/** 导出到浅色纸张时使用的固定墨迹调色板，不跟随深色主题。 */
+export const LIGHT_INK_PALETTE: Record<string, string> = {
+  ink: "#1f1f1f",
+  red: "#b04a46",
+  orange: "#c07a2c",
+  yellow: "#c79a1b",
+  green: "#4a7d5a",
+  blue: "#3b6ea5",
+  purple: "#7a5bb0",
+  gray: "#8c8981",
+};
+
+export interface InkImageOptions {
+  width: number;
+  height: number;
+  dpr: number;
+  /** 当前页内容容器左上角在输出画布中的位置（CSS 像素）。 */
+  offsetX?: number;
+  offsetY?: number;
+  palette?: Record<string, string>;
+  blendMode?: GlobalCompositeOperation;
+}
+
+/**
+ * 把整页墨迹画到一张透明画布上，用于图片/PDF 导出。
+ * 与编辑器的分块渲染不同，这里一次绘完，不画选中框、套索和橡皮擦光标。
+ */
+export function renderInkImage(
+  canvas: HTMLCanvasElement,
+  items: readonly InkItem[],
+  options: InkImageOptions,
+): void {
+  if (options.width < 1 || options.height < 1) {
+    return;
+  }
+  const ctx = prepareCanvas(canvas, options.width, options.height, options.dpr);
+  if (!ctx) {
+    return;
+  }
+  const offsetX = options.offsetX ?? 0;
+  const offsetY = options.offsetY ?? 0;
+  const palette = options.palette ?? LIGHT_INK_PALETTE;
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+  if (options.blendMode) {
+    ctx.globalCompositeOperation = options.blendMode;
+  }
+  for (const item of items) {
+    if (isCulled(item, -offsetY, options.height, options.width)) {
+      continue;
+    }
+    drawItem(ctx, item, palette);
+  }
+  ctx.restore();
+}
+
