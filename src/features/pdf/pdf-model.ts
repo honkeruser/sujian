@@ -81,6 +81,13 @@ export const PDF_MARKUP_FILL: Record<PdfMarkupColor, string> = {
   pink: "var(--hl-pink-bg)",
 };
 
+export const PDF_MARKUP_PEN: Record<PdfMarkupColor, string> = {
+  yellow: "var(--hl-pen-yellow)",
+  green: "var(--hl-pen-green)",
+  blue: "var(--hl-pen-blue)",
+  pink: "var(--hl-pen-pink)",
+};
+
 export const PDF_NOTE_COLOR = "var(--ink-color-orange)";
 
 export function emptyPage(): PdfPageAnnotations {

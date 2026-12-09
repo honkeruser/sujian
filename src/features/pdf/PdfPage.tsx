@@ -30,7 +30,7 @@ import type {
   PdfRect,
   PdfTool,
 } from "./pdf-model";
-import { PDF_MARKUP_FILL, PDF_MARKUP_STROKE } from "./pdf-model";
+import { PDF_MARKUP_FILL, PDF_MARKUP_PEN, PDF_MARKUP_STROKE } from "./pdf-model";
 import {
   hitTestItems,
   inkSizeFromScreen,
@@ -114,12 +114,12 @@ function markupStyle(markup: PdfMarkup, rect: PdfRect): CSSProperties {
   const height = rect.h * 100;
   if (markup.kind === "highlight") {
     return {
-      left: left + "%",
-      top: top + "%",
-      width: width + "%",
-      height: height + "%",
-      background: PDF_MARKUP_FILL[markup.color],
-    };
+      left: "calc(" + left + "% - 1px)",
+      top: "calc(" + top + "% - 2px)",
+      width: "calc(" + width + "% + 2px)",
+      height: "calc(" + height + "% + 4px)",
+      ["--markup-pen" as string]: PDF_MARKUP_PEN[markup.color],
+    } as CSSProperties;
   }
   return {
     left: left + "%",
