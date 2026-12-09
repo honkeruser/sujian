@@ -17,7 +17,7 @@ interface ExportAssets {
   embeds: Map<string, EmbedAsset>;
 }
 
-interface ExportTypography {
+export interface ExportTypography {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
@@ -246,7 +246,7 @@ function installRenderers(md: MarkdownIt, assets: ExportAssets): void {
   md.renderer.rules.draw_block = renderEmbed("draw");
 }
 
-function exportCss(typography: ExportTypography): string {
+export function exportPageCss(typography: ExportTypography): string {
   return `
 * { box-sizing: border-box; }
 .sujian-export {
@@ -359,7 +359,7 @@ function standaloneDocument(
 <style>
 html, body { background: #fff; margin: 0; }
 body { -webkit-font-smoothing: antialiased; }
-${exportCss(typography)}
+${exportPageCss(typography)}
 </style>
 </head>
 <body>
@@ -372,7 +372,7 @@ ${content}
 `;
 }
 
-async function buildExport(
+export async function buildExport(
   body: string,
   settings: WorkspaceSettings,
 ): Promise<{ content: string; typography: ExportTypography }> {
@@ -386,7 +386,7 @@ async function buildExport(
   };
 }
 
-function safeFileBase(title: string): string {
+export function safeFileBase(title: string): string {
   return (
     title
       .replace(/[\\/:*?"<>|]/g, "_")
@@ -433,7 +433,7 @@ export async function printPageAsPdf(
 
   const style = document.createElement("style");
   style.id = "sujian-print-style";
-  style.textContent = `${exportCss(typography)}
+  style.textContent = `${exportPageCss(typography)}
 @media screen { #sujian-print-root { display: none; } }
 @media print {
   html, body { background: #fff !important; height: auto !important; overflow: visible !important; }

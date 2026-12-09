@@ -27,7 +27,9 @@ import {
   Copy,
   Download,
   FileCode2,
+  FileImage,
   FileText,
+  ImageDown,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -55,9 +57,14 @@ import type { PageNode } from "../../lib/storage";
 import { t } from "../../locales/zh-CN";
 import { useAppearanceStore } from "../../stores/appearance-store";
 import { useTreeStore } from "../../stores/tree-store";
-import { notifyError, notifySuccess } from "../../stores/toast-store";
+import { notifyError, notifySuccess, useToastStore } from "../../stores/toast-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { exportPageAsHtml, printPageAsPdf } from "../export/page-export";
+import {
+  ImageExportError,
+  exportPageAsPng,
+  printPageAsPdfWithInk,
+} from "../export/image-export";
 import { displayTitle, formatTreeTime } from "../tree/tree-model";
 import { resolveActiveLocation, sectionColor } from "./navigation-model";
 
@@ -289,6 +296,8 @@ export function PageList() {
   const workspace = useWorkspaceStore((state) => state.workspace);
   const density = useAppearanceStore((state) => state.settings.density);
   const [pdfImporting, setPdfImporting] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const exportBusyRef = useRef(false);
 
   const { notebook, section } = resolveActiveLocation(
     notebooks,
@@ -454,6 +463,94 @@ export function PageList() {
       notifySuccess(t("tree.exportPdfSuccess"));
     } catch (error) {
       notifyError(t("tree.exportPdfFailed"), error);
+    }
+  }
+
+  async function runWithExportProgress(
+    task: () => Promise<void>,
+  ): Promise<void> {
+    if (exportBusyRef.current) {
+      return;
+    }
+    exportBusyRef.current = true;
+    setExportBusy(true);
+    const toastId = useToastStore.getState().push({
+      tone: "info",
+      title: t("tree.exportInkRunning"),
+      detail: null,
+    });
+    try {
+      await task();
+    } finally {
+      useToastStore.getState().dismiss(toastId);
+      exportBusyRef.current = false;
+      setExportBusy(false);
+    }
+  }
+
+  async function exportPagePng(page: PageNode) {
+    if (!workspace) {
+      return;
+    }
+    try {
+      await runWithExportProgress(async () => {
+        if (!(await flushRegisteredChanges())) {
+          return;
+        }
+        const content = await storage.pageRead(page.relPath);
+        const result = await exportPageAsPng({
+          pageRelPath: page.relPath,
+          pageId: page.id,
+          title: content.meta.title || displayTitle(page.title),
+          body: content.body,
+          settings: workspace.settings,
+          isCurrentPage: currentPagePath === page.relPath,
+        });
+        if (result.path) {
+          notifySuccess(
+            t("tree.exportPngSuccess"),
+            result.inkItemCount === 0 ? t("export.ink.noInk") : result.path,
+          );
+        }
+      });
+    } catch (error) {
+      notifyError(
+        t("tree.exportPngFailed"),
+        error,
+        error instanceof ImageExportError ? error.message : undefined,
+      );
+    }
+  }
+
+  async function exportPageInkPdf(page: PageNode) {
+    if (!workspace) {
+      return;
+    }
+    try {
+      await runWithExportProgress(async () => {
+        if (!(await flushRegisteredChanges())) {
+          return;
+        }
+        const content = await storage.pageRead(page.relPath);
+        const result = await printPageAsPdfWithInk({
+          pageRelPath: page.relPath,
+          pageId: page.id,
+          title: content.meta.title || displayTitle(page.title),
+          body: content.body,
+          settings: workspace.settings,
+          isCurrentPage: currentPagePath === page.relPath,
+        });
+        notifySuccess(
+          t("tree.exportInkPdfSuccess"),
+          result.inkItemCount === 0 ? t("export.ink.noInk") : undefined,
+        );
+      });
+    } catch (error) {
+      notifyError(
+        t("tree.exportInkPdfFailed"),
+        error,
+        error instanceof ImageExportError ? error.message : undefined,
+      );
     }
   }
 
@@ -932,6 +1029,26 @@ export function PageList() {
                 const page = menu.page;
                 setMenu(null);
                 void exportPagePdf(page);
+              }}
+            />
+            <ContextMenuItem
+              icon={<ImageDown size={16} aria-hidden="true" />}
+              label={t("tree.exportPng")}
+              disabled={exportBusy}
+              onClick={() => {
+                const page = menu.page;
+                setMenu(null);
+                void exportPagePng(page);
+              }}
+            />
+            <ContextMenuItem
+              icon={<FileImage size={16} aria-hidden="true" />}
+              label={t("tree.exportInkPdf")}
+              disabled={exportBusy}
+              onClick={() => {
+                const page = menu.page;
+                setMenu(null);
+                void exportPageInkPdf(page);
               }}
             />
             <ContextMenuSeparator />

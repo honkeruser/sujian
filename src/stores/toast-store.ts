@@ -33,12 +33,16 @@ export const useToastStore = create<ToastStore>()((set) => ({
   clear: () => set({ items: [] }),
 }));
 
-export function notifyError(title: string, error: unknown): void {
+export function notifyError(
+  title: string,
+  error: unknown,
+  detail?: string,
+): void {
   const appError = toAppError(error);
   useToastStore.getState().push({
     tone: "error",
     title,
-    detail: appError.userMessage + "（" + appError.code + "）",
+    detail: detail ?? appError.userMessage + "（" + appError.code + "）",
   });
 }
 
