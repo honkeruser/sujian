@@ -64,6 +64,12 @@
   --ink-color-blue: #3b6ea5;
   --ink-color-purple: #7a5bb0;
   --ink-color-gray: #8c8981;
+
+  /* PDF 高亮：记号笔墨色。比 --hl-*-bg 更饱和，靠低透明度与纸面叠底。 */
+  --hl-pen-yellow: #eec31c;
+  --hl-pen-green: #6db556;
+  --hl-pen-blue: #4a92d5;
+  --hl-pen-pink: #e2789b;
 }
 
 /* 素白 */
