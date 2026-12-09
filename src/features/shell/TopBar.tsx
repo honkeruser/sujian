@@ -5,6 +5,7 @@ import {
   Minimize2,
   MoveHorizontal,
   Network,
+  PanelLeft,
   PenTool,
 } from "lucide-react";
 import type { PageWidth } from "../../app/page-width";
@@ -27,6 +28,9 @@ interface TopBarProps {
   canInsertDraw: boolean;
   onInsertDraw: () => void;
   focusMode: boolean;
+  isPdf: boolean;
+  pageListOpen: boolean;
+  onTogglePageList: () => void;
   onToggleFocus: () => void;
   pageWidth: PageWidth;
   onPageWidthChange: (value: PageWidth) => void;
@@ -50,6 +54,9 @@ export function TopBar({
   canInsertDraw,
   onInsertDraw,
   focusMode,
+  isPdf,
+  pageListOpen,
+  onTogglePageList,
   onToggleFocus,
   pageWidth,
   onPageWidthChange,
@@ -65,57 +72,76 @@ export function TopBar({
   onFormatCommand,
 }: TopBarProps) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-chrome px-3">
-      <div className="flex h-full min-w-0 max-w-[260px] shrink items-center">
+    <header className="sujian-topbar flex h-12 shrink-0 items-center gap-3 border-b border-line bg-chrome px-3">
+      <div className="flex h-full min-w-0 max-w-[260px] shrink items-center max-[980px]:max-w-[170px]">
         <NotebookSwitcher />
       </div>
 
       <div className="h-5 w-px shrink-0 bg-line" aria-hidden="true" />
 
       <div className="flex min-w-0 flex-1 items-center gap-1">
-        <InsertMenu
-          disabled={!canInsert || !formatState.enabled}
-          onInsertTable={(rows, cols) =>
-            onFormatCommand({ type: "insertTable", rows, cols })
-          }
-          onInsertHighlightBlock={() =>
-            onFormatCommand({ type: "insertHighlightBlock" })
-          }
-          onInsertImage={onInsertImage}
-          onInsertMindmap={onInsertMindmap}
-          onInsertDraw={onInsertDraw}
-        />
-        <span className="mx-0.5 h-5 w-px shrink-0 bg-line" aria-hidden="true" />
-        <FormatToolbar state={formatState} onCommand={onFormatCommand} />
+        {isPdf ? null : (
+          <>
+            <InsertMenu
+              disabled={!canInsert || !formatState.enabled}
+              onInsertTable={(rows, cols) =>
+                onFormatCommand({ type: "insertTable", rows, cols })
+              }
+              onInsertHighlightBlock={() =>
+                onFormatCommand({ type: "insertHighlightBlock" })
+              }
+              onInsertImage={onInsertImage}
+              onInsertMindmap={onInsertMindmap}
+              onInsertDraw={onInsertDraw}
+            />
+            <span
+              className="mx-0.5 h-5 w-px shrink-0 bg-line"
+              aria-hidden="true"
+            />
+            <FormatToolbar
+              className="sujian-format-toolbar"
+              state={formatState}
+              onCommand={onFormatCommand}
+            />
+          </>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={onInsertMindmap}
-          disabled={!canInsertMindmap}
-          title={t("editor.mindmap.insert")}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
-        >
-          <Network size={16} aria-hidden="true" />
-          <span>{t("editor.mindmap.insert")}</span>
-        </button>
+        {isPdf ? null : (
+          <>
+            <button
+              type="button"
+              onClick={onInsertMindmap}
+              disabled={!canInsertMindmap}
+              title={t("editor.mindmap.insert")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary max-[980px]:px-2"
+            >
+              <Network size={16} aria-hidden="true" />
+              <span className="max-[980px]:hidden">
+                {t("editor.mindmap.insert")}
+              </span>
+            </button>
 
-        <button
-          type="button"
-          onClick={onInsertDraw}
-          disabled={!canInsertDraw}
-          title={t("editor.draw.insert")}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
-        >
-          <PenTool size={16} aria-hidden="true" />
-          <span>{t("editor.draw.insert")}</span>
-        </button>
+            <button
+              type="button"
+              onClick={onInsertDraw}
+              disabled={!canInsertDraw}
+              title={t("editor.draw.insert")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary max-[980px]:px-2"
+            >
+              <PenTool size={16} aria-hidden="true" />
+              <span className="max-[980px]:hidden">
+                {t("editor.draw.insert")}
+              </span>
+            </button>
+          </>
+        )}
 
         <div
           role="group"
           aria-label={t("layout.pageWidth")}
-          className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+          className="flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5 max-[1100px]:hidden"
         >
           <button
             type="button"
@@ -186,12 +212,36 @@ export function TopBar({
           ) : (
             <Focus size={16} aria-hidden="true" />
           )}
-          <span>{focusMode ? t("layout.exitFocus") : t("layout.focus")}</span>
+          <span className="max-[900px]:hidden">
+            {focusMode ? t("layout.exitFocus") : t("layout.focus")}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={pageListOpen}
+          aria-label={
+            pageListOpen ? t("layout.hidePageList") : t("layout.showPageList")
+          }
+          title={
+            pageListOpen ? t("layout.hidePageList") : t("layout.showPageList")
+          }
+          onClick={onTogglePageList}
+          className={cn(
+            "inline-flex h-8 w-8 items-center justify-center rounded-md",
+            pageListOpen
+              ? "bg-selected text-accent"
+              : "text-secondary hover:bg-subtle hover:text-primary",
+          )}
+        >
+          <PanelLeft size={16} aria-hidden="true" />
         </button>
 
         <MoreMenu
           inspectorOpen={inspectorOpen}
           onToggleInspector={onToggleInspector}
+          pageListOpen={pageListOpen}
+          onTogglePageList={onTogglePageList}
           onOpenSearch={onOpenSearch}
           onOpenPalette={onOpenPalette}
           onOpenTrash={onOpenTrash}
