@@ -1,6 +1,14 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import MarkdownIt from "markdown-it";
 
+import { LIGHT_INK_PALETTE } from "../../blocks/ink/ink-render";
+import { INK_SVG_PADDING, inkSvgHeight, inkToSvg } from "../../blocks/ink/ink-svg";
+import {
+  parseInkDocument,
+  parseInkReference,
+  type InkDocumentReference,
+  type InkItem,
+} from "../../blocks/ink/ink-model";
 import { HIGHLIGHT_COLORS } from "../../editor/markdown-codec";
 import { createMarkdownTokenizer } from "../../editor/markdown-codec";
 import * as storage from "../../lib/storage";
@@ -23,6 +31,15 @@ export interface ExportTypography {
   lineHeight: number;
   accent: string;
 }
+
+const PAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const DEFAULT_BODY_WIDTH = 760;
+const MIN_BODY_WIDTH = 320;
+const MAX_BODY_WIDTH = 1600;
+/** 与 .sujian-export 的左右内边距保持一致。 */
+const INK_SIDE_PADDING = 28;
+/** .sujian-editor 的 py-7：手写坐标从编辑器容器顶部起算，首行在 28px 之后。 */
+const EDITOR_TOP_PADDING = 28;
 
 const READING_FONTS: Record<string, string> = {
   system:
@@ -90,6 +107,60 @@ function typographyFor(settings: WorkspaceSettings): ExportTypography {
     lineHeight: Math.min(2, Math.max(1.4, settings.editorLineHeight || 1.75)),
     accent,
   };
+}
+
+interface LoadedPageInk {
+  items: InkItem[];
+  reference: InkDocumentReference;
+}
+
+/** 手写文件缺失或损坏时退化为纯文字导出，不能让整页导出失败。 */
+async function loadPageInk(pageId: string | null): Promise<LoadedPageInk> {
+  if (!pageId || !PAGE_ID.test(pageId)) {
+    return { items: [], reference: {} };
+  }
+  try {
+    const file = await storage.inkLoad(pageId);
+    if (!file) {
+      return { items: [], reference: {} };
+    }
+    return {
+      items: parseInkDocument(file.data),
+      reference: parseInkReference(file.data),
+    };
+  } catch {
+    return { items: [], reference: {} };
+  }
+}
+
+/**
+ * 旧 ink.json 没有记录宽度/字号/行高，只能用当前工作区设置兜底。
+ * 这是近似值：落笔时的窗口更窄或设置不同，手写都可能整体偏移。
+ */
+function inkBodyWidth(
+  reference: InkDocumentReference,
+  settings: WorkspaceSettings,
+): number {
+  const fallback = settings.editorLineWidth || DEFAULT_BODY_WIDTH;
+  const width = reference.width ?? fallback;
+  return Math.min(MAX_BODY_WIDTH, Math.max(MIN_BODY_WIDTH, width));
+}
+
+function inkTypography(
+  base: ExportTypography,
+  reference: InkDocumentReference,
+): ExportTypography {
+  return {
+    fontFamily: reference.fontFamily || base.fontFamily,
+    fontSize: reference.fontSize ?? base.fontSize,
+    lineHeight: reference.lineHeight ?? base.lineHeight,
+    accent: base.accent,
+  };
+}
+
+function cssPx(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return String(Number.isFinite(rounded) ? rounded : 0) + "px";
 }
 
 function collectAssets(md: MarkdownIt, body: string): {
@@ -177,7 +248,11 @@ async function loadAssets(
   return { images, embeds: loadedEmbeds };
 }
 
-function installRenderers(md: MarkdownIt, assets: ExportAssets): void {
+function installRenderers(
+  md: MarkdownIt,
+  assets: ExportAssets,
+  options: { ink?: boolean } = {},
+): void {
   md.renderer.rules.image = (tokens, idx, _options, _env, _self) => {
     const token = tokens[idx];
     if (!token) {
@@ -244,6 +319,12 @@ function installRenderers(md: MarkdownIt, assets: ExportAssets): void {
     };
   md.renderer.rules.mindmap_block = renderEmbed("mindmap");
   md.renderer.rules.draw_block = renderEmbed("draw");
+
+  if (options.ink) {
+    // 编辑器把 > [!TIP] 渲染成独立的提示块；导出也保持同样的块结构和高度。
+    md.renderer.rules.highlight_block_open = () => '<div class="sujian-callout">\n';
+    md.renderer.rules.highlight_block_close = () => "</div>\n";
+  }
 }
 
 export function exportPageCss(typography: ExportTypography): string {
@@ -345,6 +426,133 @@ export function exportPageCss(typography: ExportTypography): string {
 `.trim();
 }
 
+/**
+ * 只有页面存在手写时才追加的样式。
+ *
+ * 导出正文的行距、块间距、标题间距和列表缩进都显式对齐 .sujian-editor，
+ * 这样在相同宽度和字号下，文字换行位置才会和落笔时一致。手写 SVG 绝对
+ * 定位在正文容器左上角，标题始终留在容器之外。
+ */
+export function exportInkPageCss(): string {
+  return `
+.sujian-export--ink { background: #fff; max-width: none; }
+.sujian-export--ink .sujian-export-body {
+  margin: 0;
+  padding-top: ${EDITOR_TOP_PADDING}px;
+  position: relative;
+}
+.sujian-export--ink .sujian-export-body > * { margin-top: 0.7em; }
+.sujian-export--ink .sujian-export-body > :first-child { margin-top: 0; }
+.sujian-export--ink .sujian-export-body > p + p { margin-top: 0.6em; }
+.sujian-export--ink .sujian-export-body p { margin-bottom: 0; }
+.sujian-export--ink .sujian-export-body h1,
+.sujian-export--ink .sujian-export-body h2,
+.sujian-export--ink .sujian-export-body h3,
+.sujian-export--ink .sujian-export-body h4,
+.sujian-export--ink .sujian-export-body h5,
+.sujian-export--ink .sujian-export-body h6 { margin-bottom: 0.5em; }
+.sujian-export--ink .sujian-export-body ul,
+.sujian-export--ink .sujian-export-body ol { margin-bottom: 0.75em; padding-left: 1.5em; }
+.sujian-export--ink .sujian-export-body li { margin: 0.16em 0; padding-left: 0.18em; }
+.sujian-export--ink .sujian-export-body li > p { margin: 0; }
+.sujian-export--ink .sujian-export-body li > ul,
+.sujian-export--ink .sujian-export-body li > ol {
+  border-left: 1px solid #ded9cc;
+  margin: 0.2em 0 0.2em 0.15em;
+  padding-left: 1.15em;
+}
+.sujian-export--ink .sujian-export-body blockquote {
+  border-radius: 0 4px 4px 0;
+  margin-bottom: 0.9em;
+  padding: 0.55em 0.95em;
+}
+.sujian-export--ink .sujian-export-body blockquote p { margin: 0.25em 0; }
+.sujian-export--ink .sujian-export-body code { font-size: 0.88em; padding: 0.1em 0.32em; }
+.sujian-export--ink .sujian-export-body pre {
+  font-size: 0.84em;
+  line-height: 1.65;
+  margin-bottom: 0;
+  padding: 14px 16px;
+  tab-size: 2;
+}
+.sujian-export--ink .sujian-export-body pre code {
+  background: transparent;
+  border: 0;
+  font-size: inherit;
+  padding: 0;
+}
+.sujian-export--ink .sujian-export-body pre code:empty::after { content: "\u00a0"; }
+.sujian-export--ink .sujian-export-body hr { margin-bottom: 1.6em; }
+.sujian-export--ink .sujian-export-body img { display: inline-block; margin: 0.2em 0; vertical-align: middle; }
+.sujian-export--ink .sujian-export-body table {
+  font-size: 1em;
+  margin-bottom: 1em;
+  table-layout: fixed;
+}
+.sujian-export--ink .sujian-export-body th,
+.sujian-export--ink .sujian-export-body td { min-width: 60px; }
+.sujian-export--ink .sujian-export-body th:empty::after,
+.sujian-export--ink .sujian-export-body td:empty::after { content: "\u00a0"; }
+.sujian-export--ink .sujian-export-body .sujian-callout {
+  background: #faf6ec;
+  border: 1px solid #ded9cc;
+  border-radius: 12px;
+  margin: 0.9em 0;
+  padding: 13px 16px 13px 46px;
+  position: relative;
+}
+.sujian-export--ink .sujian-export-body .sujian-callout::before {
+  content: "💡";
+  font-size: 17px;
+  left: 16px;
+  line-height: 1;
+  position: absolute;
+  top: 14px;
+}
+.sujian-export--ink .sujian-export-body .sujian-callout > :first-child { margin-top: 0; }
+.sujian-export--ink .sujian-export-body .sujian-callout > * + * { margin-top: 0.55em; }
+.sujian-export--ink .sujian-export-body .sujian-callout p { margin: 0; }
+.sujian-export--ink .sujian-export-body .sujian-embed {
+  align-items: center;
+  border: 1px solid #ded9cc;
+  border-radius: 12px;
+  box-sizing: border-box;
+  display: flex;
+  gap: 14px;
+  height: 120px;
+  margin-bottom: 1em;
+  padding: 10px 12px;
+  text-align: left;
+}
+.sujian-export--ink .sujian-export-body .sujian-embed img {
+  background: #fff;
+  border: 1px solid #ded9cc;
+  border-radius: 8px;
+  flex: 0 0 auto;
+  height: 96px;
+  margin: 0;
+  object-fit: contain;
+  width: 196px;
+}
+.sujian-export--ink .sujian-export-body .sujian-embed figcaption {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0;
+  overflow: hidden;
+  padding-right: 54px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sujian-export--ink .sujian-export-body .sujian-task-list { padding-left: 0.2em; }
+.sujian-export--ink .sujian-export-body .sujian-task-item { align-items: flex-start; display: flex; gap: 0.5em; }
+.sujian-export--ink .sujian-export-body .sujian-task-item > input { height: 14px; margin-top: 0.28em; width: 14px; }
+.sujian-export--ink .sujian-export-body .sujian-export-ink {
+  margin: 0;
+  pointer-events: none;
+}
+`.trim();
+}
+
 function standaloneDocument(
   title: string,
   content: string,
@@ -372,14 +580,54 @@ ${content}
 `;
 }
 
+function standaloneInkDocument(
+  title: string,
+  content: string,
+  svg: string,
+  typography: ExportTypography,
+  bodyWidth: number,
+  bodyHeight: number,
+): string {
+  const articleWidth = bodyWidth + INK_SIDE_PADDING * 2;
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+html, body { background: #fff; margin: 0; }
+body { -webkit-font-smoothing: antialiased; overflow-x: auto; }
+${exportPageCss(typography)}
+${exportInkPageCss()}
+</style>
+</head>
+<body>
+<article class="sujian-export sujian-export--ink" style="width: ${cssPx(articleWidth)}; max-width: none; margin: 0 auto;">
+<h1 class="sujian-doc-title">${escapeHtml(title)}</h1>
+<div class="sujian-export-body" style="position: relative; width: ${cssPx(bodyWidth)}; min-height: ${cssPx(bodyHeight)};">
+${content}
+${svg}
+</div>
+</article>
+</body>
+</html>
+`;
+}
+
 export async function buildExport(
   body: string,
   settings: WorkspaceSettings,
+  options: { ink?: boolean } = {},
 ): Promise<{ content: string; typography: ExportTypography }> {
   const md = createMarkdownTokenizer();
+  if (options.ink) {
+    // 编辑器把 Markdown 软换行解析成 hardBreak，导出也保持同样的换行行为。
+    md.set({ breaks: true });
+  }
   const collected = collectAssets(md, body);
   const assets = await loadAssets(collected.imagePaths, collected.embeds);
-  installRenderers(md, assets);
+  installRenderers(md, assets, options);
   return {
     content: md.render(body),
     typography: typographyFor(settings),
@@ -398,6 +646,7 @@ export function safeFileBase(title: string): string {
 
 export async function exportPageAsHtml(
   relPath: string,
+  pageId: string | null,
   title: string,
   body: string,
   settings: WorkspaceSettings,
@@ -409,7 +658,41 @@ export async function exportPageAsHtml(
   if (!selected) {
     return null;
   }
-  const { content, typography } = await buildExport(body, settings);
+  const ink = await loadPageInk(pageId);
+  const inkDraft =
+    ink.items.length > 0
+      ? {
+          width: inkBodyWidth(ink.reference, settings),
+          height: inkSvgHeight(ink.items, INK_SVG_PADDING),
+          svg: "",
+        }
+      : null;
+  if (inkDraft) {
+    inkDraft.svg = inkToSvg(ink.items, {
+      width: inkDraft.width,
+      height: inkDraft.height,
+      padding: INK_SVG_PADDING,
+      palette: LIGHT_INK_PALETTE,
+    });
+  }
+  const { content, typography } = await buildExport(body, settings, {
+    ink: Boolean(inkDraft?.svg),
+  });
+  if (inkDraft?.svg) {
+    const inkType = inkTypography(typography, ink.reference);
+    return storage.pageExportHtml(
+      relPath,
+      selected,
+      standaloneInkDocument(
+        title,
+        content,
+        inkDraft.svg,
+        inkType,
+        inkDraft.width,
+        inkDraft.height,
+      ),
+    );
+  }
   return storage.pageExportHtml(
     relPath,
     selected,

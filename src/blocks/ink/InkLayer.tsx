@@ -16,7 +16,9 @@ import {
   INK_LIMITS,
   createInkId,
   parseInkDocument,
+  parseInkReference,
   serializeInkDocument,
+  type InkDocumentReference,
   type InkColor,
   type InkItem,
   type InkShape,
@@ -116,6 +118,16 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** getComputedStyle 的 line-height 可能是 px，也可能是无单位数值。 */
+function parseComputedLineHeight(value: string, fontSize: number): number | null {
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return null;
+  }
+  const ratio = value.trim().endsWith("px") ? parsed / fontSize : parsed;
+  return Number.isFinite(ratio) && ratio >= 0.5 && ratio <= 5 ? ratio : null;
+}
+
 function findScrollParent(element: HTMLElement): HTMLElement {
   let node = element.parentElement;
   while (node) {
@@ -158,6 +170,7 @@ export function InkLayer({
   const selectionCanvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLElement | null>(null);
   const layoutRef = useRef<InkLayout>(EMPTY_LAYOUT);
+  const referenceRef = useRef<InkDocumentReference>({});
   const dprRef = useRef(1);
   const itemsRef = useRef<InkItem[]>(items);
   const dragRef = useRef<InkDrag | null>(null);
@@ -187,6 +200,38 @@ export function InkLayer({
     tool === "eraser" ? [10, 18, 28] : tool === "highlighter" ? [12, 20, 30] : [2, 4, 7];
   const inkEnabled = INK_PAGE_ID.test(pageId);
 
+  /**
+   * 记录落笔时正文的宽度和排版。导出 HTML 时只有在同宽度、同字号下重排，
+   * 手写坐标才能继续落在原来的文字上。
+   */
+  const measureReference = useCallback((): InkDocumentReference => {
+    const reference: InkDocumentReference = { ...referenceRef.current };
+    const width = layoutRef.current.width;
+    if (Number.isFinite(width) && width >= 1) {
+      reference.width = width;
+    }
+    const content = hostRef.current?.parentElement?.querySelector<HTMLElement>(
+      ".sujian-editor",
+    );
+    if (!content) {
+      return reference;
+    }
+    const style = getComputedStyle(content);
+    const fontSize = Number.parseFloat(style.fontSize);
+    if (Number.isFinite(fontSize) && fontSize > 0) {
+      reference.fontSize = fontSize;
+      const lineHeight = parseComputedLineHeight(style.lineHeight, fontSize);
+      if (lineHeight !== null) {
+        reference.lineHeight = lineHeight;
+      }
+    }
+    const fontFamily = style.fontFamily.trim();
+    if (fontFamily) {
+      reference.fontFamily = fontFamily;
+    }
+    return reference;
+  }, []);
+
   const saveNow = useCallback(async (): Promise<boolean> => {
     if (!inkEnabled) {
       return true;
@@ -202,7 +247,9 @@ export function InkLayer({
       return true;
     }
     const revision = revisionRef.current;
-    const documentToSave = serializeInkDocument(itemsRef.current);
+    const reference = measureReference();
+    referenceRef.current = reference;
+    const documentToSave = serializeInkDocument(itemsRef.current, reference);
     dirtyRef.current = false;
     const task = (async () => {
       try {
@@ -223,7 +270,7 @@ export function InkLayer({
       dirtyRef.current = true;
     }
     return ok;
-  }, [inkEnabled, pageId]);
+  }, [inkEnabled, measureReference, pageId]);
 
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -264,6 +311,7 @@ export function InkLayer({
     invalidateInkPaths();
     if (!inkEnabled) {
       itemsRef.current = [];
+      referenceRef.current = {};
       dispatch({ type: "load", items: [] });
       setSelectedIds(new Set());
       setLoading(false);
@@ -276,6 +324,7 @@ export function InkLayer({
           return;
         }
         const next = file ? parseInkDocument(file.data) : [];
+        referenceRef.current = file ? parseInkReference(file.data) : {};
         itemsRef.current = next;
         dispatch({ type: "load", items: next });
         setSelectedIds(new Set());
@@ -286,6 +335,7 @@ export function InkLayer({
           return;
         }
         itemsRef.current = [];
+        referenceRef.current = {};
         dispatch({ type: "load", items: [] });
         setLoading(false);
         notifyError(t("editor.ink.loadFailed"), error);
