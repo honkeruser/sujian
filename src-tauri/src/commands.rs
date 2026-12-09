@@ -241,6 +241,25 @@ pub async fn page_export_html(
 }
 
 #[tauri::command]
+pub async fn page_export_png(
+    state: State<'_, AppState>,
+    rel_path: String,
+    dest_path: String,
+    data_base64: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    let result = run_blocking(move || {
+        export::export_png(&storage, &rel_path, &dest_path, &data_base64)
+    })
+    .await;
+    match &result {
+        Ok(path) => log::info!("page PNG exported to {path}"),
+        Err(err) => log::warn!("page PNG export failed: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
 pub async fn asset_svg_read(
     state: State<'_, AppState>,
     rel_path: String,

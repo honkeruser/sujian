@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+
 use crate::fsx::{atomic, winpath};
 
 use super::error::StorageError;
@@ -7,6 +10,8 @@ use super::fs_repo;
 use super::Storage;
 
 const MAX_SVG_BYTES: usize = 10 * 1024 * 1024;
+const MAX_PNG_BYTES: usize = 64 * 1024 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
 fn export_dir(raw: &str) -> Result<PathBuf, StorageError> {
     let path = Path::new(raw.trim());
@@ -124,6 +129,40 @@ pub fn export_html(
     Ok(winpath::display_path(&target))
 }
 
+/// Writes a rasterized page image (base64 encoded PNG) to the chosen path.
+pub fn export_png(
+    storage: &Storage,
+    rel_path: &str,
+    dest_path: &str,
+    data_base64: &str,
+) -> Result<String, StorageError> {
+    fs_repo::read_page(storage, rel_path)?;
+    let bytes = BASE64.decode(data_base64.trim()).map_err(|_| {
+        StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "PNG payload is not valid base64",
+        )
+        .with_path(dest_path)
+    })?;
+    if bytes.len() > MAX_PNG_BYTES {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            format!("PNG payload exceeds {} bytes", MAX_PNG_BYTES),
+        )
+        .with_path(dest_path));
+    }
+    if !bytes.starts_with(&PNG_SIGNATURE) {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "PNG payload has an invalid header",
+        )
+        .with_path(dest_path));
+    }
+    let target = output_file(dest_path, "png")?;
+    atomic::write_atomic(&target, &bytes)?;
+    Ok(winpath::display_path(&target))
+}
+
 /// Reads a mindmap/draw SVG thumbnail for embedding into an exported page.
 pub fn read_svg_asset(storage: &Storage, rel_path: &str) -> Result<String, StorageError> {
     if !rel_path.starts_with(".sujian/assets/") {
@@ -198,7 +237,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::export_page;
+    use super::{export_page, export_png};
     use crate::storage::fs_repo::{create_notebook, create_page, create_section, save_page};
     use crate::storage::Storage;
 
@@ -249,5 +288,33 @@ mod tests {
             .join(&page.id)
             .join("图 (2).png")
             .is_file());
+    }
+
+    #[test]
+    fn exports_png_to_chosen_path() {
+        use base64::Engine;
+
+        let (temp, storage) = workspace();
+        let notebook = create_notebook(&storage, "工作").expect("notebook");
+        let section = create_section(&storage, &notebook.rel_path, "项目").expect("section");
+        let page = create_page(&storage, &section.rel_path, Some("手写页")).expect("page");
+        save_page(&storage, &page.rel_path, "正文").expect("save");
+
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        png.extend_from_slice(b"payload");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        let target = temp.path().join("手写页");
+        let written = export_png(
+            &storage,
+            &page.rel_path,
+            target.to_str().expect("utf8"),
+            &encoded,
+        )
+        .expect("export png");
+
+        assert!(written.ends_with("手写页.png"));
+        assert_eq!(std::fs::read(temp.path().join("手写页.png")).expect("read"), png);
+        assert!(export_png(&storage, &page.rel_path, target.to_str().expect("utf8"), "not base64").is_err());
+        assert!(export_png(&storage, &page.rel_path, target.to_str().expect("utf8"), "aGVsbG8=").is_err());
     }
 }

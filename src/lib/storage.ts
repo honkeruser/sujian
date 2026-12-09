@@ -438,6 +438,14 @@ export function pageExportHtml(
   return call<string>("page_export_html", { relPath, destPath, html });
 }
 
+export function pageExportPng(
+  relPath: string,
+  destPath: string,
+  dataBase64: string,
+): Promise<string> {
+  return call<string>("page_export_png", { relPath, destPath, dataBase64 });
+}
+
 export function assetSvgRead(relPath: string): Promise<string> {
   return call<string>("asset_svg_read", { relPath });
 }

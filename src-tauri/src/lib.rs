@@ -91,6 +91,7 @@ pub fn run() {
             commands::backup_export,
             commands::backup_restore,
             commands::page_export_html,
+            commands::page_export_png,
             commands::asset_svg_read,
         ])
         .run(tauri::generate_context!())
