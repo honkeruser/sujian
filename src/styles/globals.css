@@ -3297,14 +3297,263 @@ button[aria-busy="true"],
   text-decoration: underline;
 }
 
+/* ── 窗口自适应布局 ─────────────────────────────────────────────────────── */
+.sujian-section-handle {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 7px 7px 0;
+  color: var(--text-3);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 58px;
+  justify-content: center;
+  left: 0;
+  padding: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  z-index: 48;
+}
+
+.sujian-section-handle span {
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  writing-mode: vertical-rl;
+}
+
+.sujian-section-handle b {
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.sujian-section-handle:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.sujian-section-handle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.sujian-pagelist-drawer,
+.sujian-sections-drawer,
+.sujian-inspector-drawer {
+  background: var(--surface);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 0;
+}
+
+.sujian-pagelist-drawer,
+.sujian-sections-drawer {
+  animation: sujian-drawer-in-left 160ms var(--ease-out);
+  border-right: 1px solid var(--border);
+  box-shadow: 18px 0 40px -26px color-mix(in srgb, var(--text-1) 55%, transparent);
+}
+
+.sujian-pagelist-drawer {
+  z-index: 55;
+}
+
+.sujian-sections-drawer {
+  width: 208px;
+  z-index: 65;
+}
+
+.sujian-inspector-drawer {
+  animation: sujian-drawer-in-right 160ms var(--ease-out);
+  border-left: 1px solid var(--border);
+  box-shadow: -18px 0 40px -26px color-mix(in srgb, var(--text-1) 55%, transparent);
+  right: 0;
+  z-index: 60;
+}
+
+.sujian-pagelist-drawer > *,
+.sujian-sections-drawer > *,
+.sujian-inspector-drawer > * {
+  min-height: 0;
+}
+
+@keyframes sujian-drawer-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sujian-drawer-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sujian-drawer-scrim {
+  background: color-mix(in srgb, var(--text-1) 12%, transparent);
+  inset: 0;
+  position: absolute;
+  z-index: 50;
+}
+
+.sujian-pdf-body[data-sidebar="overlay"] .sujian-pdf-sidebar {
+  bottom: 0;
+  box-shadow: -14px 0 38px -22px color-mix(in srgb, var(--text-1) 60%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  transform: translateX(12px);
+  visibility: hidden;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    visibility 0s linear 180ms;
+  z-index: 70;
+}
+
+.sujian-pdf-body[data-sidebar="overlay"][data-open="true"] .sujian-pdf-sidebar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    visibility 0s;
+}
+
+.sujian-pdf-body[data-sidebar="docked"][data-open="false"] .sujian-pdf-sidebar {
+  display: none;
+}
+
+.sujian-pdf-drawer-scrim {
+  background: color-mix(in srgb, var(--text-1) 12%, transparent);
+  inset: 0;
+  position: absolute;
+  z-index: 65;
+}
+
+.sujian-pdf-toolbar {
+  flex-wrap: nowrap;
+}
+
+.sujian-pdf-reader[data-toolbar="compact"] .sujian-pdf-help,
+.sujian-pdf-reader[data-toolbar="compact"] .sujian-pdf-toolgroup.history,
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-help,
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-toolgroup.history,
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-toolgroup.colors,
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-toolgroup.sizes {
+  display: none;
+}
+
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-tool,
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-icon-button {
+  height: 26px;
+}
+
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-icon-button {
+  width: 26px;
+}
+
+.sujian-pdf-reader[data-toolbar="tight"] .sujian-pdf-toolgroup + .sujian-pdf-toolgroup {
+  margin-left: 1px;
+  padding-left: 4px;
+}
+
+.sujian-pdf-zoom-value {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sujian-pdf-zoom-value:hover {
+  color: var(--text-1);
+}
+
+.sujian-pdf-focus {
+  border-color: var(--border);
+}
+
+.sujian-pdf-settings {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 288px;
+  z-index: 85;
+}
+
+.sujian-pdf-settings-head {
+  color: var(--text-3);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  margin: 0 0 2px;
+  text-transform: uppercase;
+}
+
+.sujian-pdf-settings-option {
+  align-items: flex-start;
+  color: var(--text-1);
+  cursor: pointer;
+  display: flex;
+  font-size: 11.5px;
+  gap: 8px;
+}
+
+.sujian-pdf-settings-option input {
+  accent-color: var(--accent);
+  margin: 2px 0 0;
+}
+
+.sujian-pdf-settings-hint {
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+  margin: -3px 0 4px 22px;
+}
+
+@media (max-width: 1080px) {
+  .sujian-format-toolbar > :nth-child(n + 10) {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
-  .sujian-pdf-sidebar {
-    bottom: 0;
-    box-shadow: var(--shadow-dialog);
-    position: absolute;
-    right: 0;
-    top: 0;
-    z-index: 60;
+  .sujian-pdf-export span,
+  .sujian-pdf-focus span {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .sujian-format-toolbar {
+    display: none;
   }
 }
 

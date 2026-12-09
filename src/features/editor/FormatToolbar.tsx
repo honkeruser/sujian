@@ -28,6 +28,7 @@ import type {
 interface FormatToolbarProps {
   state: EditorFormatState;
   onCommand: (command: EditorFormatCommand) => void;
+  className?: string;
 }
 
 interface ToolButtonProps {
@@ -97,7 +98,11 @@ function Divider() {
   );
 }
 
-export function FormatToolbar({ state, onCommand }: FormatToolbarProps) {
+export function FormatToolbar({
+  state,
+  onCommand,
+  className,
+}: FormatToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const disabled = !state.enabled;
@@ -149,7 +154,7 @@ export function FormatToolbar({ state, onCommand }: FormatToolbarProps) {
       ref={rootRef}
       role="toolbar"
       aria-label={t("editor.toolbar.label")}
-      className="flex min-w-0 items-center gap-0.5"
+      className={cn("flex min-w-0 items-center gap-0.5", className)}
     >
       <div className="relative shrink-0">
         <button

@@ -286,7 +286,11 @@ function PageRow({
   );
 }
 
-export function PageList() {
+interface PageListProps {
+  onSelectPage?: () => void;
+}
+
+export function PageList({ onSelectPage }: PageListProps) {
   const notebooks = useTreeStore((state) => state.notebooks);
   const status = useTreeStore((state) => state.status);
   const activeNotebookPath = useTreeStore((state) => state.activeNotebookPath);
@@ -385,6 +389,7 @@ export function PageList() {
   function selectPage(page: PageNode) {
     select(page.relPath, "page");
     listRef.current?.focus();
+    onSelectPage?.();
   }
 
   function openMenuAt(x: number, y: number, page: PageNode) {

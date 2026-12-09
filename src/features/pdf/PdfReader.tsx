@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -17,6 +18,7 @@ import {
   Download,
   Eraser,
   FileText,
+  Focus,
   Highlighter,
   Loader2,
   Maximize2,
@@ -26,6 +28,8 @@ import {
   PenLine,
   Plus,
   Redo2,
+  Scan,
+  Settings2,
   StickyNote,
   Undo2,
   X,
@@ -65,6 +69,16 @@ interface PdfReaderProps {
   meta: PageMeta;
   pdfInfo: PdfDocumentInfo;
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  sidebarMode: "docked" | "overlay";
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  onCloseSidebar: () => void;
+  annotationFocus: boolean;
+  onAnnotationFocusChange: (value: boolean) => void;
+  autoFocusStrokes: boolean;
+  onAutoFocusStrokesChange: (value: boolean) => void;
+  manualLayout: boolean;
+  onManualLayoutChange: (value: boolean) => void;
 }
 
 interface NoteEditorState {
@@ -82,9 +96,12 @@ interface NoteEditorState {
 const DEFAULT_PAGE_WIDTH = 595;
 const DEFAULT_PAGE_HEIGHT = 842;
 const PAGE_GAP = 28;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2.5;
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.1;
+
+type FitMode = "width" | "page" | "custom";
+type ToolbarLevel = "full" | "compact" | "tight";
 
 const PEN_SIZES = [1.6, 2.6, 4.2];
 const HIGHLIGHTER_SIZES = [10, 16, 24];
@@ -165,7 +182,21 @@ function withPage(
   return next;
 }
 
-export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
+export function PdfReader({
+  meta,
+  pdfInfo,
+  registerFlush,
+  sidebarMode,
+  sidebarOpen,
+  onToggleSidebar,
+  onCloseSidebar,
+  annotationFocus,
+  onAnnotationFocusChange,
+  autoFocusStrokes,
+  onAutoFocusStrokesChange,
+  manualLayout,
+  onManualLayoutChange,
+}: PdfReaderProps) {
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -175,11 +206,12 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [shaMismatch, setShaMismatch] = useState(false);
   const [pageSizes, setPageSizes] = useState<Record<number, { width: number; height: number }>>({});
   const [zoom, setZoom] = useState(1);
-  const [fitWidth, setFitWidth] = useState(true);
+  const [fitMode, setFitMode] = useState<FitMode>("width");
+  const [fitNonce, setFitNonce] = useState(0);
+  const [toolbarLevel, setToolbarLevel] = useState<ToolbarLevel>("full");
   const [tool, setTool] = useState<PdfTool>("select");
   const [color, setColor] = useState<InkColor>("red");
   const [sizeLevel, setSizeLevel] = useState(1);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 1180);
   const [filter, setFilter] = useState<PdfSidebarFilter>("all");
   const [activePage, setActivePage] = useState(1);
   const [selection, setSelection] = useState<PdfSelectionPayload | null>(null);
@@ -188,11 +220,13 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [flash, setFlash] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const frameRef = useRef(0);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const settingsRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
 
@@ -307,36 +341,75 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   }, [pageSizes]);
 
   const applyFit = useCallback(() => {
+    if (!scrollEl || fitMode === "custom") {
+      return;
+    }
+    const width = scrollEl.clientWidth;
+    if (width <= 0) {
+      return;
+    }
+    const pages = scrollEl.querySelector<HTMLElement>(".sujian-pdf-pages");
+    const styles = pages ? getComputedStyle(pages) : null;
+    const padX = styles
+      ? (Number.parseFloat(styles.paddingLeft) || 0) +
+        (Number.parseFloat(styles.paddingRight) || 0)
+      : 0;
+    const padY = styles
+      ? (Number.parseFloat(styles.paddingTop) || 0) +
+        (Number.parseFloat(styles.paddingBottom) || 0)
+      : 0;
+    const availableWidth = Math.max(120, width - padX);
+    const availableHeight = Math.max(120, scrollEl.clientHeight - padY);
+    const currentPage = pageSizes[activePage] ?? pageSizes[1];
+    const pageWidth =
+      fitMode === "page"
+        ? Math.max(1, currentPage?.width ?? maxBaseWidth)
+        : Math.max(1, maxBaseWidth);
+    const pageHeight = Math.max(1, currentPage?.height ?? DEFAULT_PAGE_HEIGHT);
+    const next =
+      fitMode === "page"
+        ? Math.min(availableWidth / pageWidth, availableHeight / pageHeight)
+        : availableWidth / pageWidth;
+    const clamped = clamp(next, MIN_ZOOM, MAX_ZOOM);
+    setZoom((current) =>
+      Math.abs(current - clamped) < 0.001 ? current : clamped,
+    );
+  }, [activePage, fitMode, maxBaseWidth, pageSizes, scrollEl]);
+
+  useEffect(() => {
+    applyFit();
+  }, [applyFit, fitNonce]);
+
+  useEffect(() => {
     if (!scrollEl) {
       return;
     }
-    const available = Math.max(320, scrollEl.clientWidth - 64);
-    const next = clamp(available / maxBaseWidth, 0.45, 2.5);
-    setZoom((current) => (Math.abs(current - next) < 0.001 ? current : next));
-  }, [maxBaseWidth, scrollEl]);
-
-  useEffect(() => {
-    if (fitWidth) {
-      applyFit();
-    }
-  }, [fitWidth, applyFit]);
-
-  useEffect(() => {
-    if (!scrollEl) {
-      return;
-    }
+    const updateToolbar = () => {
+      const width = scrollEl.clientWidth;
+      setToolbarLevel(width >= 860 ? "full" : width >= 660 ? "compact" : "tight");
+    };
     const observer = new ResizeObserver(() => {
-      if (fitWidth) {
-        applyFit();
-      }
+      updateToolbar();
+      applyFit();
     });
     observer.observe(scrollEl);
+    updateToolbar();
     return () => observer.disconnect();
-  }, [scrollEl, fitWidth, applyFit]);
+  }, [applyFit, scrollEl]);
 
   const zoomBy = useCallback((delta: number) => {
-    setFitWidth(false);
+    setFitMode("custom");
     setZoom((current) => clamp(current + delta, MIN_ZOOM, MAX_ZOOM));
+  }, []);
+
+  const setFit = useCallback((mode: Exclude<FitMode, "custom">) => {
+    setFitMode(mode);
+    setFitNonce((value) => value + 1);
+  }, []);
+
+  const resetZoom = useCallback(() => {
+    setFitMode("custom");
+    setZoom(1);
   }, []);
 
   const goToPage = useCallback(
@@ -709,10 +782,43 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   }, [exportOpen]);
 
   useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    const handler = (event: PointerEvent) => {
+      if (!settingsRef.current?.contains(event.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", handler);
+    return () => window.removeEventListener("pointerdown", handler);
+  }, [settingsOpen]);
+
+  useEffect(() => {
     if (tool !== "select") {
       setSelection(null);
     }
   }, [tool]);
+
+  const handleSurfacePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!autoFocusStrokes || annotationFocus) {
+        return;
+      }
+      if (tool === "select" || tool === "note") {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("button, a, input, textarea, select")
+      ) {
+        return;
+      }
+      onAnnotationFocusChange(true);
+    },
+    [annotationFocus, autoFocusStrokes, onAnnotationFocusChange, tool],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -744,12 +850,16 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
         return;
       }
       if (event.key === "Escape") {
-        if (noteEditor) {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (noteEditor) {
           closeNoteEditor();
         } else if (selection) {
           setSelection(null);
         } else if (exportOpen) {
           setExportOpen(false);
+        } else if (annotationFocus) {
+          onAnnotationFocusChange(false);
         } else if (tool !== "select") {
           setTool("select");
         }
@@ -759,11 +869,24 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
       if (found) {
         event.preventDefault();
         setTool(found.id);
+        if (found.id === "select" && annotationFocus) {
+          onAnnotationFocusChange(false);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeNoteEditor, exportOpen, noteEditor, selection, store, tool]);
+  }, [
+    annotationFocus,
+    closeNoteEditor,
+    exportOpen,
+    noteEditor,
+    onAnnotationFocusChange,
+    selection,
+    settingsOpen,
+    store,
+    tool,
+  ]);
 
   const saveLabel =
     store.status === "saving"
@@ -801,7 +924,7 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   }
 
   return (
-    <div className="sujian-pdf-reader">
+    <div className="sujian-pdf-reader" data-toolbar={toolbarLevel}>
       <header className="sujian-pdf-header">
         <div className="sujian-pdf-file">
           <FileText size={18} />
@@ -817,9 +940,15 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           <div className="sujian-pdf-menu-anchor" ref={exportRef}>
             <button
               type="button"
-              className={"sujian-pdf-tool" + (exportOpen ? " is-active" : "")}
+              className={
+                "sujian-pdf-tool sujian-pdf-export" +
+                (exportOpen ? " is-active" : "")
+              }
               title={t("pdf.export")}
-              onClick={() => setExportOpen((value) => !value)}
+              onClick={() => {
+                setSettingsOpen(false);
+                setExportOpen((value) => !value);
+              }}
             >
               <Download size={16} />
               <span>{t("pdf.export")}</span>
@@ -834,6 +963,88 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                   <Copy size={14} />
                   {t("pdf.copyMarkdown")}
                 </button>
+              </div>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            className={
+              "sujian-pdf-tool sujian-pdf-focus" +
+              (annotationFocus ? " is-active" : "")
+            }
+            title={t("pdf.annotationFocusHint")}
+            aria-pressed={annotationFocus}
+            onClick={() => onAnnotationFocusChange(!annotationFocus)}
+          >
+            <Focus size={15} />
+            <span>
+              {annotationFocus
+                ? t("pdf.exitAnnotationFocus")
+                : t("pdf.annotationFocus")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={"sujian-pdf-tool" + (sidebarOpen ? " is-active" : "")}
+            title={t("pdf.toggleSidebar")}
+            aria-pressed={sidebarOpen}
+            onClick={onToggleSidebar}
+          >
+            <PanelRight size={16} />
+            <span>{totalAnnotations}</span>
+          </button>
+
+          <div className="sujian-pdf-menu-anchor" ref={settingsRef}>
+            <button
+              type="button"
+              className={
+                "sujian-pdf-icon-button" + (settingsOpen ? " is-active" : "")
+              }
+              title={t("pdf.settings")}
+              aria-label={t("pdf.settings")}
+              aria-expanded={settingsOpen}
+              onClick={() => {
+                setExportOpen(false);
+                setSettingsOpen((value) => !value);
+              }}
+            >
+              <Settings2 size={16} />
+            </button>
+            {settingsOpen ? (
+              <div
+                className="sujian-pdf-settings"
+                role="dialog"
+                aria-label={t("pdf.settings")}
+              >
+                <p className="sujian-pdf-settings-head">{t("pdf.settings")}</p>
+                <label className="sujian-pdf-settings-option">
+                  <input
+                    type="checkbox"
+                    checked={autoFocusStrokes}
+                    onChange={(event) =>
+                      onAutoFocusStrokesChange(event.currentTarget.checked)
+                    }
+                  />
+                  <span>{t("pdf.autoFocus")}</span>
+                </label>
+                <p className="sujian-pdf-settings-hint">
+                  {t("pdf.autoFocusHint")}
+                </p>
+                <label className="sujian-pdf-settings-option">
+                  <input
+                    type="checkbox"
+                    checked={manualLayout}
+                    onChange={(event) =>
+                      onManualLayoutChange(event.currentTarget.checked)
+                    }
+                  />
+                  <span>{t("pdf.manualLayout")}</span>
+                </label>
+                <p className="sujian-pdf-settings-hint">
+                  {t("pdf.manualLayoutHint")}
+                </p>
               </div>
             ) : null}
           </div>
@@ -875,7 +1086,12 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                 className={"sujian-pdf-tool" + (tool === item.id ? " is-active" : "")}
                 title={item.label + " (" + item.shortcut + ")"}
                 aria-pressed={tool === item.id}
-                onClick={() => setTool(item.id)}
+                onClick={() => {
+                  setTool(item.id);
+                  if (item.id === "select" && annotationFocus) {
+                    onAnnotationFocusChange(false);
+                  }
+                }}
               >
                 <Icon size={15} />
               </button>
@@ -944,7 +1160,14 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           >
             <Minus size={14} />
           </button>
-          <span className="sujian-pdf-zoom-value">{Math.round(zoom * 100)}%</span>
+          <button
+            type="button"
+            className="sujian-pdf-zoom-value"
+            title={t("pdf.zoomReset")}
+            onClick={resetZoom}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
           <button
             type="button"
             className="sujian-pdf-icon-button"
@@ -955,35 +1178,39 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           </button>
           <button
             type="button"
-            className={"sujian-pdf-icon-button" + (fitWidth ? " is-active" : "")}
+            className={
+              "sujian-pdf-icon-button" +
+              (fitMode === "width" ? " is-active" : "")
+            }
             title={t("pdf.fitWidth")}
-            onClick={() => {
-              setFitWidth(true);
-              applyFit();
-            }}
+            onClick={() => setFit("width")}
           >
             <Maximize2 size={14} />
           </button>
+          <button
+            type="button"
+            className={
+              "sujian-pdf-icon-button" +
+              (fitMode === "page" ? " is-active" : "")
+            }
+            title={t("pdf.fitPage")}
+            onClick={() => setFit("page")}
+          >
+            <Scan size={14} />
+          </button>
         </div>
-
-        <div className="sujian-pdf-spacer" />
-
-        <button
-          type="button"
-          className={"sujian-pdf-tool" + (sidebarOpen ? " is-active" : "")}
-          title={t("pdf.toggleSidebar")}
-          onClick={() => setSidebarOpen((value) => !value)}
-        >
-          <PanelRight size={16} />
-          <span>{totalAnnotations}</span>
-        </button>
       </div>
 
-      <div className="sujian-pdf-body">
+      <div
+        className="sujian-pdf-body"
+        data-sidebar={sidebarMode}
+        data-open={sidebarOpen ? "true" : "false"}
+      >
         <div
           ref={scrollRef}
           className="sujian-pdf-scroll"
           onScroll={handleScroll}
+          onPointerDownCapture={handleSurfacePointerDown}
         >
           {shaMismatch ? (
             <div className="sujian-pdf-warning">
@@ -1021,19 +1248,25 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           </div>
         </div>
 
-        {sidebarOpen ? (
-          <PdfSidebar
-            pages={store.pages}
-            activePage={activePage}
-            filter={filter}
-            onFilter={setFilter}
-            onLocate={handleLocate}
-            onDelete={handleDeleteEntry}
-            onToggleResolved={handleToggleResolved}
-            onOpenNote={handleSidebarNote}
-            onClose={() => setSidebarOpen(false)}
+        {sidebarMode === "overlay" && sidebarOpen ? (
+          <div
+            className="sujian-pdf-drawer-scrim"
+            aria-hidden="true"
+            onClick={onCloseSidebar}
           />
         ) : null}
+
+        <PdfSidebar
+          pages={store.pages}
+          activePage={activePage}
+          filter={filter}
+          onFilter={setFilter}
+          onLocate={handleLocate}
+          onDelete={handleDeleteEntry}
+          onToggleResolved={handleToggleResolved}
+          onOpenNote={handleSidebarNote}
+          onClose={onCloseSidebar}
+        />
       </div>
 
       <footer className="sujian-pdf-footer">

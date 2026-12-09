@@ -3,8 +3,8 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const STORAGE_KEY = "sujian.window.size";
-const MIN_WIDTH = 960;
-const MIN_HEIGHT = 600;
+const MIN_WIDTH = 800;
+const MIN_HEIGHT = 560;
 
 interface StoredSize {
   width: number;
