@@ -128,6 +128,9 @@ describe("ink grouping", () => {
       const [item] = parseInkDocument(raw(value));
       expect(item).not.toHaveProperty("groupId");
     }
+  });
+});
+
 describe("ink shapes", () => {
   it("stores and round-trips the optional shape style", () => {
     const shape = createInkShape("callout", "red", 2.55, 10, 20, 110, 80, {

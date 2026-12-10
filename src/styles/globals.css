@@ -4587,6 +4587,9 @@ button[aria-busy="true"],
 
   .sujian-pdf-export-sheet.is-wide {
     max-width: 320px;
+  }
+}
+
 /* ── 窗口自适应布局 ─────────────────────────────────────────────────────── */
 .sujian-section-handle {
   align-items: center;
