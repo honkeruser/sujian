@@ -29,9 +29,11 @@ import {
 } from "../../blocks/ink/ink-model";
 import {
   constrainShapePoint,
+  isOpenShapeKind,
   resizeShapePixels,
   shapeBox,
   shapeHandles,
+  shapePathData,
   translateShape,
 } from "../../blocks/ink/ink-shape";
 import type {
@@ -106,6 +108,7 @@ interface PdfPageProps {
   onBadgeClick: (id: string) => void;
   onSelect: (id: string | null) => void;
   onEditShapeText: (id: string, text?: string) => void;
+  onToolChange: (tool: PdfTool) => void;
 }
 
 interface DragState {
@@ -192,6 +195,7 @@ export function PdfPage({
   onBadgeClick,
   onSelect,
   onEditShapeText,
+  onToolChange,
 }: PdfPageProps) {
   const pageBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -295,6 +299,19 @@ export function PdfPage({
       ) ?? null,
     [annotations.items, selectedId],
   );
+  /** 选中形状排在最后，保证它的路径在命中层里压住其它形状。 */
+  const selectableShapes = useMemo(() => {
+    const shapes = annotations.items.filter(isInkShape);
+    return [...shapes].sort((left, right) => {
+      if (left.id === selectedId) {
+        return 1;
+      }
+      if (right.id === selectedId) {
+        return -1;
+      }
+      return 0;
+    });
+  }, [annotations.items, selectedId]);
 
   useEffect(() => {
     if (!page || !shouldRender || !canvasRef.current) {
@@ -411,7 +428,7 @@ export function PdfPage({
   }, [display.width, display.height, geometry, selectedShape, suppressedId]);
 
   const finishDrag = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<Element>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) {
         return;
@@ -466,6 +483,10 @@ export function PdfPage({
         invalidateInkPaths([live.id]);
         onItemsChange(pageNumber, [...annotations.items, live]);
         onSelect(live.id);
+        if (isInkShape(live)) {
+          // 和原型一致：画完自动选中并切回选择工具，接着就能移动或缩放。
+          onToolChange("select");
+        }
         if (isInkShape(live) && live.shape === "callout") {
           onEditShapeText(live.id, live.text);
         }
@@ -486,13 +507,62 @@ export function PdfPage({
       onEditShapeText,
       onItemsChange,
       onSelect,
+      onToolChange,
       pageNumber,
       renderLive,
     ],
   );
 
+  const shapePointerDown = useCallback(
+    (event: ReactPointerEvent<SVGPathElement>, shape: InkShape) => {
+      if (event.button !== 0 || dragRef.current || tool !== "select") {
+        return;
+      }
+      const box = pageBoxRef.current?.getBoundingClientRect();
+      if (!box) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const point = normalizedPoint(box, event.clientX, event.clientY);
+      const px = { x: point.x * box.width, y: point.y * box.height };
+      const width = box.width;
+      const height = box.height;
+      const current =
+        selectedShape && selectedShape.id === shape.id ? selectedShape : shape;
+      const pixelSelected = toPixelItem(current, width, height) as InkShape;
+      const handle = shapeHandles(pixelSelected).find(
+        (candidate) => Math.hypot(px.x - candidate.x, px.y - candidate.y) <= 8,
+      );
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setSuppressedId(current.id);
+      onSelect(current.id);
+      liveItemRef.current = current;
+      dragRef.current = handle
+        ? {
+            pointerId: event.pointerId,
+            tool: "shape",
+            mode: "resize",
+            shape: current,
+            originShape: current,
+            handle: handle.id,
+            originPx: px,
+          }
+        : {
+            pointerId: event.pointerId,
+            tool: "shape",
+            mode: "move",
+            shape: current,
+            originShape: current,
+            originPx: px,
+          };
+      renderLive();
+    },
+    [onSelect, renderLive, selectedShape, tool],
+  );
+
   const pointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<Element>) => {
       if (event.button !== 0 || dragRef.current) {
         return;
       }
@@ -541,46 +611,6 @@ export function PdfPage({
         return;
       }
       if (tool === "shape") {
-        const selected = selectedId
-          ? annotations.items.find((item): item is InkShape => item.id === selectedId && isInkShape(item))
-          : null;
-        if (selected) {
-          const pixelSelected = toPixelItem(selected, width, height) as InkShape;
-          const handle = shapeHandles(pixelSelected).find(
-            (candidate) => Math.hypot(px.x - candidate.x, px.y - candidate.y) <= 8,
-          );
-          if (handle) {
-            setSuppressedId(selected.id);
-            liveItemRef.current = selected;
-            dragRef.current = {
-              pointerId: event.pointerId,
-              tool: "shape",
-              mode: "resize",
-              shape: selected,
-              originShape: selected,
-              handle: handle.id,
-              originPx: px,
-            };
-            renderLive();
-            return;
-          }
-        }
-        const hit = hitTestTopItem(annotations.items, px.x, px.y, 4, width, height);
-        if (hit && isInkShape(hit)) {
-          setSuppressedId(hit.id);
-          onSelect(hit.id);
-          liveItemRef.current = hit;
-          dragRef.current = {
-            pointerId: event.pointerId,
-            tool: "shape",
-            mode: "move",
-            shape: hit,
-            originShape: hit,
-            originPx: px,
-          };
-          renderLive();
-          return;
-        }
         const shape = makeShape(shapeKind, color, size, point, point, shapeStyle);
         onSelect(null);
         liveItemRef.current = shape;
@@ -608,7 +638,6 @@ export function PdfPage({
       renderLive();
     },
     [
-      annotations.items,
       color,
       highlighterPx,
       onNoteDraft,
@@ -616,7 +645,6 @@ export function PdfPage({
       pageNumber,
       penPx,
       renderLive,
-      selectedId,
       shapeKind,
       shapeStyle,
       tool,
@@ -625,24 +653,9 @@ export function PdfPage({
   );
 
   const pointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<Element>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) {
-        if (tool === "shape" && selectedShape) {
-          const box = pageBoxRef.current?.getBoundingClientRect();
-          const surface = surfaceRef.current;
-          if (box && surface) {
-            const px = {
-              x: (event.clientX - box.left),
-              y: (event.clientY - box.top),
-            };
-            const pixelSelected = toPixelItem(selectedShape, box.width, box.height) as InkShape;
-            const handle = shapeHandles(pixelSelected).find(
-              (candidate) => Math.hypot(px.x - candidate.x, px.y - candidate.y) <= 8,
-            );
-            surface.style.cursor = handle?.cursor ?? "crosshair";
-          }
-        }
         return;
       }
       const box = pageBoxRef.current?.getBoundingClientRect();
@@ -733,11 +746,11 @@ export function PdfPage({
         renderLive();
       }
     },
-    [renderLive, selectedShape, tool],
+    [renderLive],
   );
 
   const pointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<Element>) => {
       finishDrag(event);
     },
     [finishDrag],
@@ -745,7 +758,7 @@ export function PdfPage({
 
   const handleDoubleClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (tool !== "shape") {
+      if (tool !== "shape" && tool !== "select") {
         return;
       }
       const box = pageBoxRef.current?.getBoundingClientRect();
@@ -780,16 +793,19 @@ export function PdfPage({
     const box = pageBoxRef.current?.getBoundingClientRect();
     if (!selection || !container || !box || selection.isCollapsed || selection.rangeCount === 0) {
       onSelection(null);
+      onSelect(null);
       return;
     }
     const range = selection.getRangeAt(0);
     if (!container.contains(range.commonAncestorContainer)) {
       onSelection(null);
+      onSelect(null);
       return;
     }
     const text = selection.toString().replace(/\s+/g, " ").trim();
     if (text.length === 0) {
       onSelection(null);
+      onSelect(null);
       return;
     }
     const rects: PdfRect[] = [];
@@ -819,6 +835,7 @@ export function PdfPage({
     }
     if (rects.length === 0 || !first || !last) {
       onSelection(null);
+      onSelect(null);
       return;
     }
     onSelection({
@@ -829,7 +846,7 @@ export function PdfPage({
       clientY: first.top,
     });
     selection.removeAllRanges();
-  }, [onSelection, pageNumber, tool]);
+  }, [onSelect, onSelection, pageNumber, tool]);
 
   const pageStyle: CSSProperties = {
     width: display.width + "px",
@@ -1014,6 +1031,50 @@ export function PdfPage({
           onLostPointerCapture={pointerUp}
           onDoubleClick={handleDoubleClick}
         />
+
+        <svg
+          className="sujian-pdf-shape-hit-layer"
+          viewBox={"0 0 " + display.width + " " + display.height}
+          aria-hidden={tool !== "select"}
+          onPointerMove={pointerMove}
+          onPointerUp={pointerUp}
+          onPointerCancel={pointerUp}
+          onLostPointerCapture={pointerUp}
+          onMouseUp={(event) => event.stopPropagation()}
+        >
+          {tool === "select"
+            ? selectableShapes.map((shape) => {
+                const pixel = toPixelItem(shape, display.width, display.height) as InkShape;
+                const data = shapePathData(pixel);
+                if (!data) {
+                  return null;
+                }
+                const open = isOpenShapeKind(shape.shape);
+                return (
+                  <path
+                    key={shape.id}
+                    d={data}
+                    className={
+                      "sujian-pdf-shape-hit" +
+                      (shape.id === selectedId ? " is-selected" : "")
+                    }
+                    fill={open ? "none" : "transparent"}
+                    stroke="transparent"
+                    strokeWidth={open ? Math.max(12, pixel.size + 12) : 1}
+                    style={{ pointerEvents: open ? "stroke" : "all" }}
+                    onPointerDown={(event) => shapePointerDown(event, shape)}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      onSelect(shape.id);
+                      if (shape.shape === "callout") {
+                        onEditShapeText(shape.id, shape.text);
+                      }
+                    }}
+                  />
+                );
+              })
+            : null}
+        </svg>
       </div>
     </div>
   );
