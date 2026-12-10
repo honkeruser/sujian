@@ -35,6 +35,11 @@ export interface InkSvgOptions {
   palette?: Record<string, string>;
   /** 底部安全边距。 */
   padding?: number;
+  /**
+   * 分页导出用的精确裁切框。设置后 SVG 高度严格等于 height，
+   * 超出裁切框的笔画由 clipPath 裁掉，跨页笔画因此在两页各显示一部分。
+   */
+  clip?: { id: string; width?: number; height: number };
 }
 
 function format(value: number): string {
@@ -344,7 +349,17 @@ export function inkToSvg(
     options.height !== undefined && Number.isFinite(options.height)
       ? Math.max(0, options.height)
       : 0;
-  const height = Math.max(1, inkSvgHeight(items, padding), minimum);
+  const clip = options.clip;
+  const clipHeight =
+    clip && Number.isFinite(clip.height) && clip.height > 0
+      ? Math.max(1, clip.height)
+      : null;
+  const height =
+    clipHeight ?? Math.max(1, inkSvgHeight(items, padding), minimum);
+  const clipWidth =
+    clip && clip.width !== undefined && Number.isFinite(clip.width) && clip.width > 0
+      ? clip.width
+      : width;
   const palette = options.palette ?? LIGHT_INK_PALETTE;
   const parts: string[] = [];
   for (const item of items) {
@@ -360,6 +375,19 @@ export function inkToSvg(
   if (parts.length === 0) {
     return "";
   }
+  const clipId = clip ? escapeAttribute(clip.id) : "";
+  const defs = clip
+    ? '<defs><clipPath id="' +
+      clipId +
+      '"><rect x="0" y="0" width="' +
+      format(clipWidth) +
+      '" height="' +
+      format(height) +
+      '"/></clipPath></defs>'
+    : "";
+  const content = clip
+    ? '<g clip-path="url(#' + clipId + ')">' + parts.join("") + "</g>"
+    : parts.join("");
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" class="sujian-export-ink"' +
     ' width="' +
@@ -372,7 +400,8 @@ export function inkToSvg(
     format(height) +
     '" aria-hidden="true" data-ink-svg="true"' +
     ' style="position:absolute;left:0;top:0;pointer-events:none;mix-blend-mode:multiply">' +
-    parts.join("") +
+    defs +
+    content +
     "</svg>"
   );
 }

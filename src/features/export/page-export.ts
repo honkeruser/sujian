@@ -109,13 +109,15 @@ function typographyFor(settings: WorkspaceSettings): ExportTypography {
   };
 }
 
-interface LoadedPageInk {
+export interface LoadedPageInk {
   items: InkItem[];
   reference: InkDocumentReference;
 }
 
 /** 手写文件缺失或损坏时退化为纯文字导出，不能让整页导出失败。 */
-async function loadPageInk(pageId: string | null): Promise<LoadedPageInk> {
+export async function loadPageInk(
+  pageId: string | null,
+): Promise<LoadedPageInk> {
   if (!pageId || !PAGE_ID.test(pageId)) {
     return { items: [], reference: {} };
   }
@@ -137,7 +139,7 @@ async function loadPageInk(pageId: string | null): Promise<LoadedPageInk> {
  * 旧 ink.json 没有记录宽度/字号/行高，只能用当前工作区设置兜底。
  * 这是近似值：落笔时的窗口更窄或设置不同，手写都可能整体偏移。
  */
-function inkBodyWidth(
+export function inkBodyWidth(
   reference: InkDocumentReference,
   settings: WorkspaceSettings,
 ): number {
@@ -146,7 +148,7 @@ function inkBodyWidth(
   return Math.min(MAX_BODY_WIDTH, Math.max(MIN_BODY_WIDTH, width));
 }
 
-function inkTypography(
+export function inkTypography(
   base: ExportTypography,
   reference: InkDocumentReference,
 ): ExportTypography {
