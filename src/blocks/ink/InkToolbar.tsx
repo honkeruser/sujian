@@ -19,6 +19,7 @@ import {
   Lasso,
   Loader2,
   Minus,
+  Move,
   MousePointer2,
   Pen,
   PenLine,
@@ -782,6 +783,13 @@ export function InkToolbar(props: InkToolbarProps) {
             <span>{t("editor.ink.done")}</span>
           </button>
           <span className="sujian-ink-divider" />
+          <ToolButton
+            label={t("editor.ink.move")}
+            active={props.tool === "move"}
+            onClick={() => props.onTool("move")}
+          >
+            <Move size={17} aria-hidden="true" />
+          </ToolButton>
           <div className="sujian-ink-menu-wrap">
             <ToolButton
               label={penLabel(props.penKind)}
