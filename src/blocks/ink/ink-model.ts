@@ -67,6 +67,8 @@ export type InkPoint = [number, number, number];
 
 export interface InkStroke {
   id: string;
+  /** 同一次连续书写产生的笔画共享分组 id；旧文件没有这个字段。 */
+  groupId?: string;
   type: "stroke";
   tool: InkStrokeTool;
   color: string;
@@ -76,6 +78,8 @@ export interface InkStroke {
 
 export interface InkShape {
   id: string;
+  /** 形状也可参与整组移动；没有分组时视为独立对象。 */
+  groupId?: string;
   type: "shape";
   shape: InkShapeKind;
   color: string;
@@ -170,6 +174,7 @@ export function createInkStroke(
   color: string,
   size: number,
   points: InkPoint[],
+  groupId?: string,
 ): InkStroke {
   return {
     id: createInkId(tool === "highlighter" ? "hl" : "s"),
@@ -178,6 +183,7 @@ export function createInkStroke(
     color: normalizeInkColor(color),
     size: clampNumber(size, INK_LIMITS.minSize, INK_LIMITS.maxSize, 3),
     points,
+    ...(groupId ? { groupId } : {}),
   };
 }
 
@@ -189,6 +195,7 @@ export function createInkShape(
   y1: number,
   x2: number,
   y2: number,
+  groupId?: string,
   style: Partial<InkShapeStyle> = {},
 ): InkShape {
   const merged: InkShapeStyle = { ...defaultShapeStyle(shape), ...style };
@@ -202,6 +209,7 @@ export function createInkShape(
     y1,
     x2,
     y2,
+    ...(groupId ? { groupId } : {}),
     dash: merged.dash,
     double: merged.double,
     fill: merged.fill,
@@ -298,6 +306,18 @@ function normalizeId(value: unknown, used: Set<string>): string {
   return id;
 }
 
+/** 分组 id 只作为同组条目的键，不允许空值或任意长文本。 */
+function normalizeGroupId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const id = value.trim();
+  if (id.length === 0 || id.length > 120 || !/^[A-Za-z0-9_-]+$/.test(id)) {
+    return undefined;
+  }
+  return id;
+}
+
 function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStroke | null {
   const rawPoints = record.points;
   if (!Array.isArray(rawPoints) || rawPoints.length === 0) {
@@ -321,6 +341,7 @@ function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStr
       ? (record.tool as InkStrokeTool)
       : "pen";
   const size = finite(record.size);
+  const groupId = normalizeGroupId(record.groupId);
   return {
     id: normalizeId(record.id, used),
     type: "stroke",
@@ -328,6 +349,7 @@ function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStr
     color: normalizeInkColor(record.color),
     size: clampNumber(size ?? 3, INK_LIMITS.minSize, INK_LIMITS.maxSize, 3),
     points,
+    ...(groupId ? { groupId } : {}),
   };
 }
 
@@ -344,6 +366,7 @@ function parseShape(record: Record<string, unknown>, used: Set<string>): InkShap
     return null;
   }
   const size = finite(record.size);
+  const groupId = normalizeGroupId(record.groupId);
   const defaults = defaultShapeStyle(shape);
   const dash =
     typeof record.dash === "string" && SHAPE_DASHES.has(record.dash)
@@ -373,6 +396,7 @@ function parseShape(record: Record<string, unknown>, used: Set<string>): InkShap
     y1,
     x2,
     y2,
+    ...(groupId ? { groupId } : {}),
     dash,
     double: record.double === true,
     fill,

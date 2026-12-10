@@ -27,11 +27,17 @@ import {
   type InkStrokeTool,
 } from "./ink-model";
 import {
+  clampInkTranslation,
+  distanceToBounds,
+  expandSelectionToGroups,
   findErasedIds,
+  hitItem,
   lassoSelect,
+  marqueeSelect,
   pointInBounds,
   translateItem,
   unionBounds,
+  type InkBounds,
   type InkPoint2D,
 } from "./ink-geometry";
 import { INITIAL_INK_HISTORY, inkHistoryReducer } from "./ink-history";
@@ -60,6 +66,7 @@ interface InkLayout {
   width: number;
   height: number;
   originY: number;
+  contentBounds: InkBounds;
 }
 
 const EMPTY_LAYOUT: InkLayout = {
@@ -68,6 +75,7 @@ const EMPTY_LAYOUT: InkLayout = {
   width: 0,
   height: 0,
   originY: 0,
+  contentBounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
 };
 
 /** 与 Rust 端的页面 id 校验保持一致；没有有效 id 的裸 Markdown 页不提供墨迹。 */
@@ -108,14 +116,51 @@ interface MoveDrag {
   startY: number;
   ids: Set<string>;
   origin: InkItem[];
+  bounds: InkBounds | null;
   changed: boolean;
   historyStarted: boolean;
 }
 
-type InkDrag = StrokeDrag | ShapeDrag | EraseDrag | LassoDrag | MoveDrag;
+interface MarqueeDrag {
+  kind: "marquee";
+  pointerId: number;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  moved: boolean;
+}
+
+type InkDrag = StrokeDrag | ShapeDrag | EraseDrag | LassoDrag | MoveDrag | MarqueeDrag;
+
+/** 连续书写自动成组的窗口：同工具、同色、同粗细，且落笔靠近上一组。 */
+const AUTO_GROUP_GAP = 52;
+const AUTO_GROUP_WINDOW = 3000;
+
+interface InkGroupHint {
+  groupId: string;
+  signature: string;
+  color: string;
+  size: number;
+  time: number;
+  bounds: InkBounds;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function inkCursorFor(tool: InkTool, selectionCount: number): string {
+  if (tool === "eraser") {
+    return "none";
+  }
+  if (tool === "move") {
+    return selectionCount > 0 ? "grab" : "default";
+  }
+  if (tool === "lasso" && selectionCount > 0) {
+    return "grab";
+  }
+  return "crosshair";
 }
 
 /** getComputedStyle 的 line-height 可能是 px，也可能是无单位数值。 */
@@ -177,7 +222,10 @@ export function InkLayer({
   const liveItemRef = useRef<InkItem | null>(null);
   const liveHighlighterRef = useRef(false);
   const lassoRef = useRef<InkPoint2D[] | null>(null);
+  const marqueeRef = useRef<InkBounds | null>(null);
   const eraserRef = useRef<InkPoint2D | null>(null);
+  const lastGroupRef = useRef<InkGroupHint | null>(null);
+  const nudgeTimeRef = useRef(0);
   const liveFrameRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const saveChainRef = useRef<Promise<boolean> | null>(null);
@@ -309,6 +357,8 @@ export function InkLayer({
     let cancelled = false;
     setLoading(true);
     invalidateInkPaths();
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     if (!inkEnabled) {
       itemsRef.current = [];
       referenceRef.current = {};
@@ -381,6 +431,11 @@ export function InkLayer({
     }
   }, [items, selectedIds]);
 
+  // 换了一组选中对象后，方向键微调应开始新的一步撤销。
+  useEffect(() => {
+    nudgeTimeRef.current = 0;
+  }, [selectedIds]);
+
   const clearLive = useCallback(() => {
     const geometry = { ...layoutRef.current, dpr: dprRef.current };
     if (geometry.width < 1 || geometry.height < 1) {
@@ -434,6 +489,7 @@ export function InkLayer({
       items: itemsRef.current,
       selectedIds,
       lasso: lassoRef.current,
+      marquee: marqueeRef.current,
       eraser: eraserRef.current,
       eraserRadius: eraserSize / 2,
       accent: readAccentColor(),
@@ -496,6 +552,12 @@ export function InkLayer({
       width,
       height,
       originY: top - editorRect.top,
+      contentBounds: {
+        minX: contentRect.left - left,
+        minY: contentRect.top - editorRect.top,
+        maxX: contentRect.right - left,
+        maxY: contentRect.bottom - editorRect.top,
+      },
     };
     redrawRef.current();
   }, [visible]);
@@ -578,12 +640,8 @@ export function InkLayer({
     }
     if (!active) {
       surface.style.cursor = "";
-    } else if (tool === "eraser") {
-      surface.style.cursor = "none";
-    } else if (tool === "lasso" && selectedIds.size > 0) {
-      surface.style.cursor = "grab";
     } else {
-      surface.style.cursor = "crosshair";
+      surface.style.cursor = inkCursorFor(tool, selectedIds.size);
     }
   }, [active, selectedIds, tool]);
 
@@ -615,15 +673,100 @@ export function InkLayer({
     [],
   );
 
+  /** 连续书写自动分组：同工具、同色、同粗细，且落笔靠近上一组。 */
+  const nextGroupId = useCallback(
+    (signature: string, inkColor: string, size: number, point: InkPoint2D): string => {
+      const last = lastGroupRef.current;
+      if (
+        last &&
+        performance.now() - last.time <= AUTO_GROUP_WINDOW &&
+        last.signature === signature &&
+        last.color === inkColor &&
+        Math.abs(last.size - size) < 0.01 &&
+        distanceToBounds(point.x, point.y, last.bounds) <= AUTO_GROUP_GAP
+      ) {
+        return last.groupId;
+      }
+      return createInkId("g");
+    },
+    [],
+  );
+
+  const rememberGroup = useCallback((item: InkItem, signature: string) => {
+    if (!item.groupId) {
+      return;
+    }
+    // 记整组当前的包围盒，而不是最后一笔的包围盒；连续书写时新笔画
+    // 可以靠近组内任意一部分继续成组。
+    const bounds = unionBounds(
+      itemsRef.current.filter((candidate) => candidate.groupId === item.groupId),
+    );
+    if (!bounds) {
+      return;
+    }
+    lastGroupRef.current = {
+      groupId: item.groupId,
+      signature,
+      color: item.color,
+      size: item.size,
+      time: performance.now(),
+      bounds,
+    };
+  }, []);
+
+  /** 选中任意一笔时，整组一起选中；旧数据没有 groupId，行为不变。 */
+  const applySelection = useCallback((ids: ReadonlySet<string>) => {
+    setSelectedIds(expandSelectionToGroups(itemsRef.current, ids));
+  }, []);
+
+  const beginMoveDrag = useCallback(
+    (point: InkPoint2D, pointerId: number, ids: ReadonlySet<string>): boolean => {
+      const moving = itemsRef.current.filter((item) => ids.has(item.id));
+      const bounds = unionBounds(moving);
+      if (!bounds) {
+        return false;
+      }
+      dragRef.current = {
+        kind: "move",
+        pointerId,
+        startX: point.x,
+        startY: point.y,
+        ids: new Set(ids),
+        origin: itemsRef.current,
+        bounds,
+        changed: false,
+        historyStarted: false,
+      };
+      return true;
+    },
+    [],
+  );
+
+  const beginMarqueeDrag = useCallback((point: InkPoint2D, pointerId: number) => {
+    marqueeRef.current = null;
+    dragRef.current = {
+      kind: "marquee",
+      pointerId,
+      startX: point.x,
+      startY: point.y,
+      currentX: point.x,
+      currentY: point.y,
+      moved: false,
+    };
+  }, []);
+
   const beginStroke = useCallback(
     (point: InkPoint2D, event: PointerEvent) => {
       const strokeTool: InkStrokeTool = tool === "highlighter" ? "highlighter" : penKind;
+      const size = tool === "highlighter" ? highlighterSize : penSize;
+      const groupId = nextGroupId(strokeTool, color, size, point);
       const stroke: InkStroke = {
         id: createInkId(tool === "highlighter" ? "hl" : "s"),
+        groupId,
         type: "stroke",
         tool: strokeTool,
         color,
-        size: tool === "highlighter" ? highlighterSize : penSize,
+        size,
         points: [
           [
             point.x,
@@ -646,7 +789,16 @@ export function InkLayer({
       }
       scheduleLive();
     },
-    [color, highlighterSize, penKind, penSize, pressureFor, scheduleLive, tool],
+    [
+      color,
+      highlighterSize,
+      nextGroupId,
+      penKind,
+      penSize,
+      pressureFor,
+      scheduleLive,
+      tool,
+    ],
   );
 
   const appendStrokePoint = useCallback(
@@ -677,8 +829,10 @@ export function InkLayer({
 
   const beginShape = useCallback(
     (point: InkPoint2D, event: PointerEvent) => {
+      const groupId = nextGroupId("shape:" + shapeKind, color, penSize, point);
       const shape: InkShape = {
         id: createInkId("sh"),
+        groupId,
         type: "shape",
         shape: shapeKind,
         color,
@@ -703,7 +857,7 @@ export function InkLayer({
       }
       scheduleLive();
     },
-    [color, penSize, scheduleLive, shapeKind],
+    [color, nextGroupId, penSize, scheduleLive, shapeKind],
   );
 
   const eraseAt = useCallback(
@@ -721,6 +875,7 @@ export function InkLayer({
       invalidateInkPaths(hits);
       dispatch({ type: "update", items: next });
       drag.changed = true;
+      lastGroupRef.current = null;
       setSelectedIds((previous) => {
         let changed = false;
         const nextSelection = new Set<string>();
@@ -765,23 +920,45 @@ export function InkLayer({
       }
       if (tool === "lasso") {
         if (selectionBounds && pointInBounds(point.x, point.y, selectionBounds, 6)) {
-          dragRef.current = {
-            kind: "move",
-            pointerId: event.pointerId,
-            startX: point.x,
-            startY: point.y,
-            ids: new Set(selectedIds),
-            origin: itemsRef.current,
-            changed: false,
-            historyStarted: false,
-          };
-          event.currentTarget.style.cursor = "grabbing";
-          return;
+          if (beginMoveDrag(point, event.pointerId, selectedIds)) {
+            event.currentTarget.style.cursor = "grabbing";
+            return;
+          }
         }
         setSelectedIds(new Set());
         const points = [point];
         lassoRef.current = points;
         dragRef.current = { kind: "lasso", pointerId: event.pointerId, points };
+        redrawOverlay();
+        return;
+      }
+      if (tool === "move") {
+        const onSelection =
+          selectionBounds && pointInBounds(point.x, point.y, selectionBounds, 6);
+        if (
+          onSelection &&
+          beginMoveDrag(point, event.pointerId, selectedIds)
+        ) {
+          event.currentTarget.style.cursor = "grabbing";
+          return;
+        }
+        const hit = [...itemsRef.current]
+          .reverse()
+          .find((item) => hitItem(item, point.x, point.y, 4));
+        if (hit) {
+          const ids = expandSelectionToGroups(
+            itemsRef.current,
+            new Set([hit.id]),
+          );
+          applySelection(ids);
+          if (beginMoveDrag(point, event.pointerId, ids)) {
+            event.currentTarget.style.cursor = "grabbing";
+            return;
+          }
+        }
+        applySelection(new Set());
+        beginMarqueeDrag(point, event.pointerId);
+        event.currentTarget.style.cursor = "crosshair";
         redrawOverlay();
         return;
       }
@@ -796,6 +973,9 @@ export function InkLayer({
     },
     [
       active,
+      applySelection,
+      beginMarqueeDrag,
+      beginMoveDrag,
       beginShape,
       beginStroke,
       eraseAt,
@@ -856,8 +1036,31 @@ export function InkLayer({
         }
         return;
       }
-      const dx = point.x - drag.startX;
-      const dy = point.y - drag.startY;
+      if (drag.kind === "marquee") {
+        drag.currentX = point.x;
+        drag.currentY = point.y;
+        if (Math.hypot(point.x - drag.startX, point.y - drag.startY) >= 2) {
+          drag.moved = true;
+        }
+        marqueeRef.current = drag.moved
+          ? {
+              minX: Math.min(drag.startX, point.x),
+              minY: Math.min(drag.startY, point.y),
+              maxX: Math.max(drag.startX, point.x),
+              maxY: Math.max(drag.startY, point.y),
+            }
+          : null;
+        redrawOverlay();
+        return;
+      }
+      const rawDx = point.x - drag.startX;
+      const rawDy = point.y - drag.startY;
+      const { dx, dy } = clampInkTranslation(
+        drag.bounds,
+        rawDx,
+        rawDy,
+        layoutRef.current.contentBounds,
+      );
       if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) {
         return;
       }
@@ -872,7 +1075,7 @@ export function InkLayer({
       invalidateInkPaths(drag.ids);
       drag.changed = true;
       dispatch({ type: "update", items: next });
-      redrawOverlay();
+      redrawRef.current();
     },
     [
       active,
@@ -904,6 +1107,7 @@ export function InkLayer({
         itemsRef.current = next;
         invalidateInkPaths([drag.stroke.id]);
         dispatch({ type: "commit", items: next });
+        rememberGroup(drag.stroke, drag.stroke.tool);
         markChanged();
       } else if (drag.kind === "shape") {
         if (
@@ -912,6 +1116,7 @@ export function InkLayer({
           const next = [...itemsRef.current, drag.shape];
           itemsRef.current = next;
           dispatch({ type: "commit", items: next });
+          rememberGroup(drag.shape, "shape:" + drag.shape.shape);
           markChanged();
         }
       } else if (drag.kind === "erase") {
@@ -923,16 +1128,37 @@ export function InkLayer({
       } else if (drag.kind === "lasso") {
         const selected =
           drag.points.length >= 3 ? lassoSelect(itemsRef.current, drag.points) : new Set<string>();
-        setSelectedIds(selected);
+        const expanded = expandSelectionToGroups(itemsRef.current, selected);
+        setSelectedIds(expanded);
         lassoRef.current = null;
         redrawOverlay();
+        if (surfaceRef.current) {
+          surfaceRef.current.style.cursor = inkCursorFor(tool, expanded.size);
+        }
+      } else if (drag.kind === "marquee") {
+        const bounds: InkBounds = {
+          minX: Math.min(drag.startX, drag.currentX),
+          minY: Math.min(drag.startY, drag.currentY),
+          maxX: Math.max(drag.startX, drag.currentX),
+          maxY: Math.max(drag.startY, drag.currentY),
+        };
+        const selected = drag.moved ? marqueeSelect(itemsRef.current, bounds) : new Set<string>();
+        const expanded = expandSelectionToGroups(itemsRef.current, selected);
+        setSelectedIds(expanded);
+        marqueeRef.current = null;
+        redrawOverlay();
+        if (surfaceRef.current) {
+          surfaceRef.current.style.cursor = inkCursorFor(tool, expanded.size);
+        }
       } else {
         if (drag.changed) {
           markChanged();
+          lastGroupRef.current = null;
+          nudgeTimeRef.current = 0;
         }
         redrawOverlay();
         if (surfaceRef.current) {
-          surfaceRef.current.style.cursor = selectedIds.size > 0 ? "grab" : "crosshair";
+          surfaceRef.current.style.cursor = inkCursorFor("move", drag.ids.size);
         }
       }
       liveItemRef.current = null;
@@ -942,7 +1168,7 @@ export function InkLayer({
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
     },
-    [clearLive, markChanged, redrawOverlay, selectedIds.size],
+    [clearLive, markChanged, redrawOverlay, rememberGroup, tool],
   );
 
   const cancelDrag = useCallback(() => {
@@ -951,16 +1177,19 @@ export function InkLayer({
     liveItemRef.current = null;
     liveHighlighterRef.current = false;
     lassoRef.current = null;
+    marqueeRef.current = null;
     eraserRef.current = null;
     clearLive();
     if (drag && (drag.kind === "erase" || drag.kind === "move") && drag.changed) {
       markChanged();
+      lastGroupRef.current = null;
+      nudgeTimeRef.current = 0;
     }
     if (surfaceRef.current) {
-      surfaceRef.current.style.cursor = "";
+      surfaceRef.current.style.cursor = active ? inkCursorFor(tool, selectedIds.size) : "";
     }
     redrawOverlay();
-  }, [clearLive, markChanged, redrawOverlay]);
+  }, [active, clearLive, markChanged, redrawOverlay, selectedIds.size, tool]);
 
   const handlePointerCancel = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -981,6 +1210,41 @@ export function InkLayer({
     }
   }, [redrawOverlay]);
 
+  /** 方向键微调；650ms 内的连续按键合并成一步撤销。 */
+  const nudgeSelection = useCallback(
+    (dx: number, dy: number) => {
+      if (selectedIds.size === 0 || dragRef.current) {
+        return;
+      }
+      const moving = itemsRef.current.filter((item) => selectedIds.has(item.id));
+      const bounds = unionBounds(moving);
+      const { dx: moveX, dy: moveY } = clampInkTranslation(
+        bounds,
+        dx,
+        dy,
+        layoutRef.current.contentBounds,
+      );
+      if (moveX === 0 && moveY === 0) {
+        return;
+      }
+      const now = performance.now();
+      if (now - nudgeTimeRef.current > 650) {
+        dispatch({ type: "begin" });
+      }
+      nudgeTimeRef.current = now;
+      const next = itemsRef.current.map((item) =>
+        selectedIds.has(item.id) ? translateItem(item, moveX, moveY) : item,
+      );
+      itemsRef.current = next;
+      invalidateInkPaths(selectedIds);
+      dispatch({ type: "update", items: next });
+      lastGroupRef.current = null;
+      markChanged();
+      redrawRef.current();
+    },
+    [markChanged, selectedIds],
+  );
+
   const deleteSelection = useCallback(() => {
     if (selectedIds.size === 0 || dragRef.current) {
       return;
@@ -991,6 +1255,8 @@ export function InkLayer({
     invalidateInkPaths(ids);
     dispatch({ type: "commit", items: next });
     setSelectedIds(new Set());
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     markChanged();
   }, [markChanged, selectedIds]);
 
@@ -1006,6 +1272,8 @@ export function InkLayer({
     dispatch({ type: "undo" });
     invalidateInkPaths();
     setSelectedIds(new Set());
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     markChanged();
   }, [history.past, markChanged]);
 
@@ -1021,6 +1289,8 @@ export function InkLayer({
     dispatch({ type: "redo" });
     invalidateInkPaths();
     setSelectedIds(new Set());
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     markChanged();
   }, [history.future, markChanged]);
 
@@ -1032,12 +1302,16 @@ export function InkLayer({
     invalidateInkPaths();
     dispatch({ type: "commit", items: [] });
     setSelectedIds(new Set());
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     markChanged();
   }, [markChanged]);
 
   const selectTool = useCallback((next: InkTool) => {
     setTool(next);
-    if (next !== "lasso") {
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
+    if (next !== "lasso" && next !== "move") {
       setSelectedIds(new Set());
     }
   }, []);
@@ -1045,12 +1319,15 @@ export function InkLayer({
   const selectPenKind = useCallback((kind: InkPenKind) => {
     setPenKind(kind);
     setTool(kind);
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     setSelectedIds(new Set());
   }, []);
 
   const chooseColor = useCallback(
     (next: InkColor) => {
       setColor(next);
+      lastGroupRef.current = null;
       if (selectedIds.size === 0) {
         return;
       }
@@ -1066,6 +1343,7 @@ export function InkLayer({
 
   const chooseSize = useCallback(
     (size: number) => {
+      lastGroupRef.current = null;
       if (tool === "eraser") {
         setEraserSize(size);
       } else if (tool === "highlighter") {
@@ -1080,6 +1358,8 @@ export function InkLayer({
   const exit = useCallback(() => {
     cancelDrag();
     setSelectedIds(new Set());
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     onActiveChange(false);
     void saveNow();
   }, [cancelDrag, onActiveChange, saveNow]);
@@ -1088,6 +1368,8 @@ export function InkLayer({
     if (!interactive || loading) {
       return;
     }
+    lastGroupRef.current = null;
+    nudgeTimeRef.current = 0;
     onActiveChange(true);
   }, [interactive, loading, onActiveChange]);
 
@@ -1125,6 +1407,19 @@ export function InkLayer({
           return;
         }
       }
+      const nudge: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const direction = nudge[event.key];
+      if (direction && selectedIds.size > 0) {
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        nudgeSelection(direction[0] * step, direction[1] * step);
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         if (dragRef.current) {
@@ -1132,6 +1427,7 @@ export function InkLayer({
           return;
         }
         if (selectedIds.size > 0) {
+          nudgeTimeRef.current = 0;
           setSelectedIds(new Set());
           return;
         }
@@ -1162,6 +1458,9 @@ export function InkLayer({
         } else if (key === "l") {
           event.preventDefault();
           selectTool("lasso");
+        } else if (key === "v") {
+          event.preventDefault();
+          selectTool("move");
         } else if (key === "s") {
           event.preventDefault();
           selectTool("shape");
@@ -1175,6 +1474,7 @@ export function InkLayer({
     cancelDrag,
     deleteSelection,
     exit,
+    nudgeSelection,
     redo,
     selectPenKind,
     selectTool,
@@ -1214,6 +1514,7 @@ export function InkLayer({
         className={
           "sujian-ink-surface" +
           (active ? " is-active" : "") +
+          (tool === "move" ? " is-move" : "") +
           (tool === "eraser" ? " is-eraser" : "") +
           (tool === "lasso" && selectedIds.size > 0 ? " is-lasso" : "")
         }

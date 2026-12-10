@@ -19,6 +19,7 @@ import {
   Lasso,
   Loader2,
   Minus,
+  Move,
   MousePointer2,
   Pen,
   PenLine,
@@ -34,6 +35,7 @@ import { t } from "../../locales/zh-CN";
 import { INK_COLORS, type InkColor, type InkShapeKind } from "./ink-model";
 
 export type InkTool =
+  | "move"
   | "pen"
   | "ballpoint"
   | "pencil"
@@ -740,13 +742,35 @@ export function InkToolbar(props: InkToolbarProps) {
   const hint =
     props.selectionCount > 0
       ? t("editor.ink.selected")
-      : props.tool === "eraser"
-        ? t("editor.ink.eraserHint")
-        : props.tool === "lasso"
-          ? t("editor.ink.lassoHint")
-          : t("editor.ink.hint");
+      : props.tool === "move"
+        ? t("editor.ink.moveHint")
+        : props.tool === "eraser"
+          ? t("editor.ink.eraserHint")
+          : props.tool === "lasso"
+            ? t("editor.ink.lassoHint")
+            : t("editor.ink.hint");
 
   return (
+    <div className="sujian-ink-toolbar" role="toolbar" aria-label={t("editor.ink.active")}>
+      <div className="sujian-ink-row">
+        <button
+          type="button"
+          className="sujian-ink-exit"
+          onClick={props.onExit}
+          title={t("editor.ink.done")}
+        >
+          <MousePointer2 size={15} aria-hidden="true" />
+          <span>{t("editor.ink.done")}</span>
+        </button>
+        <span className="sujian-ink-divider" />
+        <ToolButton
+          label={t("editor.ink.move")}
+          active={props.tool === "move"}
+          onClick={() => props.onTool("move")}
+        >
+          <Move size={17} aria-hidden="true" />
+        </ToolButton>
+        <div className="sujian-ink-menu-wrap">
     <div
       ref={toolbarRef}
       className={

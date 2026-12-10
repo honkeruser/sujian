@@ -8,6 +8,7 @@ import {
   parseInkReference,
   serializeInkDocument,
   type InkItem,
+  type InkShape,
   type InkStroke,
 } from "./ink-model";
 
@@ -95,6 +96,38 @@ describe("ink document reference", () => {
   });
 });
 
+describe("ink grouping", () => {
+  it("round-trips groupId on strokes and shapes", () => {
+    const groupedStroke: InkStroke = { ...stroke(), groupId: "g-abc_1" };
+    const shape: InkShape = {
+      id: "sh-1",
+      groupId: "g-abc_1",
+      type: "shape",
+      shape: "arrow",
+      color: "red",
+      size: 2,
+      x1: 10,
+      y1: 20,
+      x2: 40,
+      y2: 60,
+    };
+    const document = serializeInkDocument([groupedStroke, shape]);
+    expect(document.items[0]).toMatchObject({ groupId: "g-abc_1" });
+    expect(document.items[1]).toMatchObject({ groupId: "g-abc_1" });
+    const parsed = parseInkDocument(document);
+    expect(parsed[0]?.groupId).toBe("g-abc_1");
+    expect(parsed[1]?.groupId).toBe("g-abc_1");
+  });
+
+  it("drops invalid group ids instead of trusting the file", () => {
+    const raw = (groupId: unknown) => ({
+      version: 1,
+      items: [{ ...stroke(), groupId }],
+    });
+    for (const value of [42, "", "contains space", "x".repeat(121)]) {
+      const [item] = parseInkDocument(raw(value));
+      expect(item).not.toHaveProperty("groupId");
+    }
 describe("ink shapes", () => {
   it("stores and round-trips the optional shape style", () => {
     const shape = createInkShape("callout", "red", 2.55, 10, 20, 110, 80, {
