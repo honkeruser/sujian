@@ -5,6 +5,7 @@ import {
   EyeOff,
   Files,
   MoreHorizontal,
+  PanelLeft,
   Search,
   Settings as SettingsIcon,
   Trash2,
@@ -17,6 +18,8 @@ import { useAppearanceStore } from "../stores/appearance-store";
 interface MoreMenuProps {
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  pageListOpen: boolean;
+  onTogglePageList: () => void;
   onOpenSearch: () => void;
   onOpenPalette: () => void;
   onOpenTrash: () => void;
@@ -26,6 +29,8 @@ interface MoreMenuProps {
 export function MoreMenu({
   inspectorOpen,
   onToggleInspector,
+  pageListOpen,
+  onTogglePageList,
   onOpenSearch,
   onOpenPalette,
   onOpenTrash,
@@ -77,7 +82,7 @@ export function MoreMenu({
         className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-secondary hover:bg-subtle hover:text-primary"
       >
         <MoreHorizontal size={16} aria-hidden="true" />
-        <span>{t("layout.more")}</span>
+        <span className="max-[900px]:hidden">{t("layout.more")}</span>
       </button>
 
       {open ? (
@@ -117,6 +122,20 @@ export function MoreMenu({
           })}
 
           <div className="my-1 h-px bg-line" />
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(onTogglePageList)}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-secondary hover:bg-subtle hover:text-primary"
+          >
+            <PanelLeft size={16} aria-hidden="true" />
+            <span>
+              {pageListOpen
+                ? t("more.hidePageList")
+                : t("more.showPageList")}
+            </span>
+          </button>
 
           <button
             type="button"

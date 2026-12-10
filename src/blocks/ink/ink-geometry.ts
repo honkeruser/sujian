@@ -4,6 +4,7 @@ import {
   type InkItem,
   type InkPoint,
 } from "./ink-model";
+import { shapeVisualBounds } from "./ink-shape";
 
 export interface InkBounds {
   minX: number;
@@ -53,11 +54,12 @@ export function itemBounds(item: InkItem): InkBounds | null {
     }
     return { minX, minY, maxX, maxY };
   }
+  const box = shapeVisualBounds(item);
   return {
-    minX: Math.min(item.x1, item.x2),
-    minY: Math.min(item.y1, item.y2),
-    maxX: Math.max(item.x1, item.x2),
-    maxY: Math.max(item.y1, item.y2),
+    minX: box.left,
+    minY: box.top,
+    maxX: box.right,
+    maxY: box.bottom,
   };
 }
 
