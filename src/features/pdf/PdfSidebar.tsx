@@ -1,6 +1,7 @@
 import {
   Check,
   Highlighter,
+  Info,
   MapPin,
   Pencil,
   StickyNote,
@@ -9,20 +10,23 @@ import {
 } from "lucide-react";
 import { formatTimestamp } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
-import {
-  countAnnotations,
-  sidebarEntries,
-  type PdfAnnotationPages,
-  type PdfSidebarEntry,
-} from "./pdf-model";
+import type { PdfSidebarStats } from "./pdf-annotation-view";
+import { entryHasText } from "./pdf-annotation-view";
+import type { PdfSidebarEntry, PdfSidebarFilter } from "./pdf-model";
 
-export type PdfSidebarFilter = "all" | "ink" | "markup" | "note";
+export type { PdfSidebarFilter } from "./pdf-model";
 
 interface PdfSidebarProps {
-  pages: PdfAnnotationPages;
+  entries: PdfSidebarEntry[];
+  numbers: Map<string, number>;
+  stats: PdfSidebarStats;
   activePage: number;
   filter: PdfSidebarFilter;
+  showPure: boolean;
+  hoverId: string | null;
   onFilter: (filter: PdfSidebarFilter) => void;
+  onTogglePure: (showPure: boolean) => void;
+  onHover: (id: string | null) => void;
   onLocate: (entry: PdfSidebarEntry) => void;
   onDelete: (entry: PdfSidebarEntry) => void;
   onToggleResolved: (entry: PdfSidebarEntry) => void;
@@ -48,32 +52,57 @@ function entryIcon(entry: PdfSidebarEntry) {
 }
 
 export function PdfSidebar({
-  pages,
+  entries,
+  numbers,
+  stats,
   activePage,
   filter,
+  showPure,
+  hoverId,
   onFilter,
+  onTogglePure,
+  onHover,
   onLocate,
   onDelete,
   onToggleResolved,
   onOpenNote,
   onClose,
 }: PdfSidebarProps) {
-  const counts = countAnnotations(pages);
-  const entries = sidebarEntries(pages).filter(
-    (entry) => filter === "all" || entry.kind === filter,
-  );
-  const empty = counts.ink + counts.markup + counts.notes === 0;
+  const empty = stats.total === 0;
+  const pureHidden =
+    !showPure &&
+    entries.length === 0 &&
+    (filter === "ink" || filter === "markup") &&
+    stats.withText > 0;
+  const countFor = (id: PdfSidebarFilter): number => {
+    if (id === "all") {
+      return stats.withText + (showPure ? stats.pure : 0);
+    }
+    if (id === "ink") {
+      return showPure ? stats.ink : 0;
+    }
+    if (id === "markup") {
+      return stats.textMarkup + (showPure ? stats.pureMarkup : 0);
+    }
+    return stats.textNotes;
+  };
 
   return (
     <aside className="sujian-pdf-sidebar" aria-label={t("pdf.annotations")}>
       <header className="sujian-pdf-sidebar-head">
         <div>
-          <h2>{t("pdf.annotations")}</h2>
+          <h2>
+            {t("pdf.annotations")}
+            <span className="sujian-pdf-sidebar-total">{entries.length}</span>
+          </h2>
           <p>
-            {t("pdf.counts")
-              .replace("{ink}", String(counts.ink))
-              .replace("{markup}", String(counts.markup))
-              .replace("{notes}", String(counts.notes))}
+            {showPure
+              ? t("pdf.sidebarSubtitleAll")
+                  .replace("{total}", String(stats.total))
+                  .replace("{withText}", String(stats.withText))
+              : t("pdf.sidebarSubtitle")
+                  .replace("{withText}", String(stats.withText))
+                  .replace("{pure}", String(stats.pure))}
           </p>
         </div>
         <button
@@ -97,84 +126,127 @@ export function PdfSidebar({
             onClick={() => onFilter(item.id)}
           >
             {item.label}
+            <span className="sujian-pdf-sidebar-tab-count">{countFor(item.id)}</span>
           </button>
         ))}
       </div>
 
+      <button
+        type="button"
+        role="switch"
+        aria-checked={showPure}
+        className={"sujian-pdf-pure-toggle" + (showPure ? " is-on" : "")}
+        onClick={() => onTogglePure(!showPure)}
+      >
+        <span className="sujian-pdf-pure-copy">
+          {t("pdf.showPure")}
+          <b>{stats.pure}</b>
+        </span>
+        <span className="sujian-pdf-switch" aria-hidden="true">
+          <span />
+        </span>
+      </button>
+
       <div className="sujian-pdf-sidebar-list">
         {empty ? <p className="sujian-pdf-sidebar-empty">{t("pdf.emptyAnnotations")}</p> : null}
         {!empty && entries.length === 0 ? (
-          <p className="sujian-pdf-sidebar-empty">这一类还没有批注。</p>
+          <p className="sujian-pdf-sidebar-empty">
+            {pureHidden ? t("pdf.sidebarPureHidden") : t("pdf.emptyFilter")}
+          </p>
         ) : null}
-        {entries.map((entry) => (
-          <article
-            key={entry.id}
-            className={
-              "sujian-pdf-card" +
-              (entry.resolved ? " is-resolved" : "") +
-              (entry.page === activePage ? " is-current" : "")
-            }
-          >
-            <button
-              type="button"
-              className="sujian-pdf-card-main"
-              title={t("pdf.locate")}
-              onClick={() => {
-                if (entry.kind === "note") {
-                  onOpenNote(entry.id, entry.page);
-                } else {
-                  onLocate(entry);
-                }
-              }}
+        {entries.map((entry, index) => {
+          const pure = !entryHasText(entry);
+          const number = numbers.get(entry.id) ?? index + 1;
+          return (
+            <article
+              key={entry.id}
+              className={
+                "sujian-pdf-card" +
+                (pure ? " is-pure" : "") +
+                (entry.resolved ? " is-resolved" : "") +
+                (entry.page === activePage ? " is-current" : "") +
+                (hoverId === entry.id ? " is-linked" : "")
+              }
+              data-pdf-card={entry.id}
+              onMouseEnter={() => onHover(entry.id)}
+              onMouseLeave={() => onHover(null)}
+              onFocus={() => onHover(entry.id)}
+              onBlur={() => onHover(null)}
             >
-              <span className="sujian-pdf-card-meta">
-                <span className={"sujian-pdf-card-kind kind-" + entry.kind}>
-                  {entryIcon(entry)}
-                  {entry.kind === "ink" ? t("pdf.inkGroup") : entry.title}
-                </span>
-                <span className="sujian-pdf-card-page">P{entry.page}</span>
-                {entry.createdAt ? (
-                  <span className="sujian-pdf-card-time">
-                    {formatTimestamp(entry.createdAt)}
-                  </span>
-                ) : null}
+              <span
+                className={"sujian-pdf-card-num kind-" + entry.kind}
+                data-pdf-card-num={entry.id}
+                aria-hidden="true"
+              >
+                {number}
               </span>
-              {entry.kind === "ink" ? (
-                <span className="sujian-pdf-card-text">
-                  {t("pdf.inkStrokes").replace("{count}", String(entry.count))}
-                </span>
-              ) : (
-                <span className="sujian-pdf-card-text">{entry.text || "（无文字）"}</span>
-              )}
-            </button>
-            <div className="sujian-pdf-card-actions">
-              {entry.kind !== "ink" ? (
-                <button
-                  type="button"
-                  className={"sujian-pdf-card-action" + (entry.resolved ? " is-on" : "")}
-                  title={entry.resolved ? t("pdf.unresolve") : t("pdf.resolve")}
-                  onClick={() => onToggleResolved(entry)}
-                >
-                  <Check size={13} />
-                </button>
-              ) : (
-                <span className="sujian-pdf-card-locate" aria-hidden="true">
-                  <MapPin size={12} />
-                </span>
-              )}
               <button
                 type="button"
-                className="sujian-pdf-card-action is-danger"
-                title={entry.kind === "ink" ? t("pdf.clearInk") : t("pdf.delete")}
-                onClick={() => onDelete(entry)}
+                className="sujian-pdf-card-main"
+                title={t("pdf.locate")}
+                onClick={() => {
+                  if (entry.kind === "note") {
+                    onOpenNote(entry.id, entry.page);
+                  } else {
+                    onLocate(entry);
+                  }
+                }}
               >
-                <Trash2 size={13} />
+                <span className="sujian-pdf-card-meta">
+                  <span className={"sujian-pdf-card-kind kind-" + entry.kind}>
+                    {entryIcon(entry)}
+                    {entry.kind === "ink" ? t("pdf.inkGroup") : entry.title}
+                  </span>
+                  <span className="sujian-pdf-card-page">P{entry.page}</span>
+                  {entry.createdAt ? (
+                    <span className="sujian-pdf-card-time">
+                      {formatTimestamp(entry.createdAt)}
+                    </span>
+                  ) : null}
+                </span>
+                {entry.kind === "ink" ? (
+                  <span className="sujian-pdf-card-text">
+                    {t("pdf.inkStrokes").replace("{count}", String(entry.count))}
+                  </span>
+                ) : (
+                  <span className="sujian-pdf-card-text">
+                    {entry.text || t("pdf.noText")}
+                  </span>
+                )}
               </button>
-            </div>
-          </article>
-        ))}
+              <div className="sujian-pdf-card-actions">
+                {entry.kind !== "ink" ? (
+                  <button
+                    type="button"
+                    className={"sujian-pdf-card-action" + (entry.resolved ? " is-on" : "")}
+                    title={entry.resolved ? t("pdf.unresolve") : t("pdf.resolve")}
+                    onClick={() => onToggleResolved(entry)}
+                  >
+                    <Check size={13} />
+                  </button>
+                ) : (
+                  <span className="sujian-pdf-card-locate" aria-hidden="true">
+                    <MapPin size={12} />
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="sujian-pdf-card-action is-danger"
+                  title={entry.kind === "ink" ? t("pdf.clearInk") : t("pdf.delete")}
+                  onClick={() => onDelete(entry)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
+
+      <footer className="sujian-pdf-sidebar-foot">
+        <Info size={12} aria-hidden="true" />
+        {t("pdf.sidebarTextOnly")}
+      </footer>
     </aside>
   );
 }
-

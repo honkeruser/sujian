@@ -357,6 +357,18 @@ export function pdfSummaryExport(
   });
 }
 
+export function pdfExport(
+  relPath: string,
+  destPath: string,
+  dataBase64: string,
+): Promise<string> {
+  return call<string>("pdf_export", {
+    relPath,
+    destPath,
+    dataBase64,
+  });
+}
+
 export function nodeRename(
   relPath: string,
   kind: NodeKind,

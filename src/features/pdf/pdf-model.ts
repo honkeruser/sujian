@@ -10,6 +10,7 @@ import { shapeLabel } from "./pdf-shape-catalog";
 export type PdfTool = "select" | "pen" | "highlighter" | "eraser" | "shape" | "note";
 export type PdfMarkupKind = "highlight" | "underline" | "strike";
 export type PdfMarkupColor = "yellow" | "green" | "blue" | "pink";
+export type PdfSidebarFilter = "all" | "ink" | "markup" | "note";
 
 export interface PdfRect {
   x: number;
