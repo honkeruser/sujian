@@ -2012,6 +2012,10 @@ button[aria-busy="true"],
   cursor: grab;
 }
 
+.sujian-ink-surface.is-active.is-move {
+  cursor: default;
+}
+
 .sujian-ink-surface.is-active:focus-visible {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
