@@ -1,7 +1,7 @@
 import { getStroke, type StrokeOptions } from "perfect-freehand";
 
 import type { InkPoint2D } from "./ink-geometry";
-import { itemBounds, unionBounds } from "./ink-geometry";
+import { itemBounds, unionBounds, type InkBounds } from "./ink-geometry";
 import {
   isOpenShapeKind,
   shapeBox,
@@ -33,6 +33,8 @@ export interface InkOverlayOptions extends InkCanvasGeometry {
   items: InkItem[];
   selectedIds: Set<string>;
   lasso: InkPoint2D[] | null;
+  /** 移动工具在空白处拖出的框选区域。 */
+  marquee?: InkBounds | null;
   eraser: InkPoint2D | null;
   eraserRadius: number;
   accent: string;
@@ -636,25 +638,58 @@ export function renderOverlayLayer(
 
   if (options.selectedIds.size > 0) {
     const selected = options.items.filter((item) => options.selectedIds.has(item.id));
+    const singles: InkItem[] = [];
+    const groups = new Map<string, InkItem[]>();
+    for (const item of selected) {
+      if (item.groupId) {
+        const group = groups.get(item.groupId);
+        if (group) {
+          group.push(item);
+        } else {
+          groups.set(item.groupId, [item]);
+        }
+      } else {
+        singles.push(item);
+      }
+    }
+    const boxes: InkBounds[] = [];
+    for (const item of singles) {
+      const bounds = itemBounds(item);
+      if (bounds) {
+        boxes.push({
+          minX: bounds.minX - 4,
+          minY: bounds.minY - 4,
+          maxX: bounds.maxX + 4,
+          maxY: bounds.maxY + 4,
+        });
+      }
+    }
+    for (const group of groups.values()) {
+      const bounds = unionBounds(group);
+      if (bounds) {
+        boxes.push({
+          minX: bounds.minX - 4,
+          minY: bounds.minY - 4,
+          maxX: bounds.maxX + 4,
+          maxY: bounds.maxY + 4,
+        });
+      }
+    }
     ctx.save();
     ctx.strokeStyle = options.accent;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.globalAlpha = 0.55;
-    for (const item of selected) {
-      const bounds = itemBounds(item);
-      if (!bounds) {
-        continue;
-      }
+    for (const bounds of boxes) {
       ctx.strokeRect(
-        bounds.minX - 4,
-        bounds.minY - 4,
-        Math.max(1, bounds.maxX - bounds.minX + 8),
-        Math.max(1, bounds.maxY - bounds.minY + 8),
+        bounds.minX,
+        bounds.minY,
+        Math.max(1, bounds.maxX - bounds.minX),
+        Math.max(1, bounds.maxY - bounds.minY),
       );
     }
     const all = unionBounds(selected);
-    if (all) {
+    if (all && boxes.length > 1) {
       ctx.globalAlpha = 0.9;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 4]);
@@ -689,6 +724,22 @@ export function renderOverlayLayer(
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 4]);
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  if (options.marquee) {
+    const bounds = options.marquee;
+    if (bounds.maxX - bounds.minX >= 1 && bounds.maxY - bounds.minY >= 1) {
+      ctx.save();
+      ctx.fillStyle = options.accent;
+      ctx.strokeStyle = options.accent;
+      ctx.globalAlpha = 0.08;
+      ctx.fillRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
       ctx.restore();
     }
   }
