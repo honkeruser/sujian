@@ -1,19 +1,30 @@
 /**
  * PDF 阅读偏好。
  *
- * 这两项是全局设置，不写入工作区，也不随文档变化：
+ * 这些是全局设置，不写入工作区，也不随文档变化：
  * - autoFocus：开始手写时自动进入批注专注；
- * - manualLayout：保持手动布局，关闭窗口变窄时的自动让位。
+ * - manualLayout：保持手动布局，关闭窗口变窄时的自动让位；
+ * - inlineNumbers：在标注末尾显示小序号；
+ * - pageNumbers：在页面右侧显示编号列；
+ * - leaderLines：标签连线的显示方式。
  */
+
+export type PdfLeaderLines = "hover" | "always" | "off";
 
 export interface PdfReadingPreferences {
   autoFocus: boolean;
   manualLayout: boolean;
+  inlineNumbers: boolean;
+  pageNumbers: boolean;
+  leaderLines: PdfLeaderLines;
 }
 
 export const DEFAULT_PDF_READING_PREFERENCES: PdfReadingPreferences = {
   autoFocus: false,
   manualLayout: false,
+  inlineNumbers: true,
+  pageNumbers: true,
+  leaderLines: "hover",
 };
 
 const STORAGE_KEY = "sujian.pdf.reading";
@@ -49,6 +60,12 @@ export function parsePdfReadingPreferences(
     return {
       autoFocus: candidate.autoFocus === true,
       manualLayout: candidate.manualLayout === true,
+      inlineNumbers: candidate.inlineNumbers !== false,
+      pageNumbers: candidate.pageNumbers !== false,
+      leaderLines:
+        candidate.leaderLines === "always" || candidate.leaderLines === "off"
+          ? candidate.leaderLines
+          : "hover",
     };
   } catch {
     return { ...DEFAULT_PDF_READING_PREFERENCES };
@@ -81,6 +98,9 @@ export function writePdfReadingPreferences(
       JSON.stringify({
         autoFocus: preferences.autoFocus === true,
         manualLayout: preferences.manualLayout === true,
+        inlineNumbers: preferences.inlineNumbers !== false,
+        pageNumbers: preferences.pageNumbers !== false,
+        leaderLines: preferences.leaderLines,
       }),
     );
   } catch {

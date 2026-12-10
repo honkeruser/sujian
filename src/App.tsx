@@ -46,6 +46,7 @@ import {
 import {
   readPdfReadingPreferences,
   writePdfReadingPreferences,
+  type PdfLeaderLines,
   type PdfReadingPreferences,
 } from "./features/pdf/pdf-preferences";
 import {
@@ -772,6 +773,18 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
     setPdfPreferences((current) => ({ ...current, manualLayout: value }));
   }, []);
 
+  const handleInlineNumbersChange = useCallback((value: boolean) => {
+    setPdfPreferences((current) => ({ ...current, inlineNumbers: value }));
+  }, []);
+
+  const handlePageNumbersChange = useCallback((value: boolean) => {
+    setPdfPreferences((current) => ({ ...current, pageNumbers: value }));
+  }, []);
+
+  const handleLeaderLinesChange = useCallback((value: PdfLeaderLines) => {
+    setPdfPreferences((current) => ({ ...current, leaderLines: value }));
+  }, []);
+
   const toggleFocusMode = useCallback(() => {
     setSectionPreviewOpen(false);
     closeAllDrawers();
@@ -1035,6 +1048,12 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
               onAutoFocusStrokesChange={handleAutoFocusStrokesChange}
               manualLayout={pdfPreferences.manualLayout}
               onManualLayoutChange={handleManualLayoutChange}
+              inlineNumbers={pdfPreferences.inlineNumbers}
+              onInlineNumbersChange={handleInlineNumbersChange}
+              pageNumbers={pdfPreferences.pageNumbers}
+              onPageNumbersChange={handlePageNumbersChange}
+              leaderLines={pdfPreferences.leaderLines}
+              onLeaderLinesChange={handleLeaderLinesChange}
             />
           </PageZoomFrame>
         </main>

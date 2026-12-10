@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { PDF_MARKUP_STROKE, PDF_NOTE_COLOR, type PdfSidebarEntry } from "./pdf-model";
+import type { PdfLeaderLines } from "./pdf-preferences";
 
 interface PdfLeaderLayerProps {
   entries: PdfSidebarEntry[];
   hoverId: string | null;
   zoom: number;
   containerRef: RefObject<HTMLDivElement | null>;
+  mode: PdfLeaderLines;
+  inlineNumbers: boolean;
+  pageNumbers: boolean;
 }
 
 function escapeAttribute(value: string): string {
@@ -38,6 +42,9 @@ export function PdfLeaderLayer({
   hoverId,
   zoom,
   containerRef,
+  mode,
+  inlineNumbers,
+  pageNumbers,
 }: PdfLeaderLayerProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -50,6 +57,9 @@ export function PdfLeaderLayer({
 
     const draw = () => {
       svg.replaceChildren();
+      if (mode === "off") {
+        return;
+      }
       const scroll = container.querySelector<HTMLElement>(".sujian-pdf-scroll");
       const list = container.querySelector<HTMLElement>(".sujian-pdf-sidebar-list");
       if (!scroll || !list) {
@@ -59,10 +69,19 @@ export function PdfLeaderLayer({
       const scrollRect = scroll.getBoundingClientRect();
       const listRect = list.getBoundingClientRect();
 
-      for (const entry of entries) {
+      const targets =
+        mode === "hover"
+          ? hoverId
+            ? entries.filter((entry) => entry.id === hoverId)
+            : []
+          : entries;
+
+      for (const entry of targets) {
         const id = escapeAttribute(entry.id);
         const anchor =
+          container.querySelector<HTMLElement>('[data-pdf-inline="' + id + '"]') ??
           container.querySelector<HTMLElement>('[data-pdf-badge="' + id + '"]') ??
+          container.querySelector<HTMLElement>('[data-pdf-anchor="' + id + '"]') ??
           container.querySelector<HTMLElement>('[data-pdf-pin="' + id + '"]');
         const card = container.querySelector<HTMLElement>('[data-pdf-card-num="' + id + '"]');
         if (!anchor || !card) {
@@ -129,6 +148,7 @@ export function PdfLeaderLayer({
           "stroke-dasharray": active ? "none" : "3 3",
           opacity: active ? 0.92 : 0.42,
         });
+        path.style.stroke = color;
         const startDot = svgNode("circle", {
           cx: startX,
           cy: startY,
@@ -136,6 +156,7 @@ export function PdfLeaderLayer({
           fill: color,
           opacity: active ? 1 : 0.6,
         });
+        startDot.style.fill = color;
         const endDot = svgNode("circle", {
           cx: endX,
           cy: endY,
@@ -143,6 +164,7 @@ export function PdfLeaderLayer({
           fill: color,
           opacity: active ? 1 : 0.55,
         });
+        endDot.style.fill = color;
         svg.append(path, startDot, endDot);
       }
     };
@@ -192,7 +214,7 @@ export function PdfLeaderLayer({
       window.removeEventListener("resize", schedule);
       observer?.disconnect();
     };
-  }, [containerRef, entries, hoverId, zoom]);
+  }, [containerRef, entries, hoverId, inlineNumbers, mode, pageNumbers, zoom]);
 
   return (
     <svg

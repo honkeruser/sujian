@@ -98,6 +98,7 @@ import {
   type PdfExportRange,
 } from "../export/pdf-export";
 import { usePdfAnnotations } from "./usePdfAnnotations";
+import type { PdfLeaderLines } from "./pdf-preferences";
 
 interface PdfReaderProps {
   meta: PageMeta;
@@ -113,6 +114,12 @@ interface PdfReaderProps {
   onAutoFocusStrokesChange: (value: boolean) => void;
   manualLayout: boolean;
   onManualLayoutChange: (value: boolean) => void;
+  inlineNumbers: boolean;
+  onInlineNumbersChange: (value: boolean) => void;
+  pageNumbers: boolean;
+  onPageNumbersChange: (value: boolean) => void;
+  leaderLines: PdfLeaderLines;
+  onLeaderLinesChange: (value: PdfLeaderLines) => void;
 }
 
 interface NoteEditorState {
@@ -245,6 +252,12 @@ export function PdfReader({
   onAutoFocusStrokesChange,
   manualLayout,
   onManualLayoutChange,
+  inlineNumbers,
+  onInlineNumbersChange,
+  pageNumbers,
+  onPageNumbersChange,
+  leaderLines,
+  onLeaderLinesChange,
 }: PdfReaderProps) {
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
@@ -1594,6 +1607,54 @@ export function PdfReader({
                 <p className="sujian-pdf-settings-hint">
                   {t("pdf.manualLayoutHint")}
                 </p>
+                <div className="sujian-pdf-settings-sep" />
+                <p className="sujian-pdf-settings-head">
+                  {t("pdf.numberSettings")}
+                </p>
+                <label className="sujian-pdf-settings-option">
+                  <input
+                    type="checkbox"
+                    checked={inlineNumbers}
+                    onChange={(event) =>
+                      onInlineNumbersChange(event.currentTarget.checked)
+                    }
+                  />
+                  <span>{t("pdf.inlineNumbers")}</span>
+                </label>
+                <p className="sujian-pdf-settings-hint">
+                  {t("pdf.inlineNumbersHint")}
+                </p>
+                <label className="sujian-pdf-settings-option">
+                  <input
+                    type="checkbox"
+                    checked={pageNumbers}
+                    onChange={(event) =>
+                      onPageNumbersChange(event.currentTarget.checked)
+                    }
+                  />
+                  <span>{t("pdf.pageNumbers")}</span>
+                </label>
+                <p className="sujian-pdf-settings-hint">
+                  {t("pdf.pageNumbersHint")}
+                </p>
+                <label className="sujian-pdf-settings-field">
+                  <span>{t("pdf.leaderLines")}</span>
+                  <select
+                    value={leaderLines}
+                    onChange={(event) =>
+                      onLeaderLinesChange(
+                        event.currentTarget.value as PdfLeaderLines,
+                      )
+                    }
+                  >
+                    <option value="hover">{t("pdf.leaderHover")}</option>
+                    <option value="always">{t("pdf.leaderAlways")}</option>
+                    <option value="off">{t("pdf.leaderOff")}</option>
+                  </select>
+                </label>
+                <p className="sujian-pdf-settings-hint">
+                  {t("pdf.leaderLinesHint")}
+                </p>
               </div>
             ) : null}
           </div>
@@ -1854,7 +1915,8 @@ export function PdfReader({
                   eraserPx={eraserPx}
                   annotations={annotation}
                   annotationNumbers={entryNumbers}
-                  showAnnotationNumbers={sidebarOpen}
+                  showInlineNumbers={sidebarOpen && inlineNumbers}
+                  showPageNumbers={sidebarOpen && pageNumbers}
                   hoverId={hoverId}
                   scrollRoot={scrollEl}
                   flashId={flash}
@@ -1922,6 +1984,9 @@ export function PdfReader({
             entries={visibleEntries}
             hoverId={hoverId}
             zoom={zoom}
+            mode={leaderLines}
+            inlineNumbers={inlineNumbers}
+            pageNumbers={pageNumbers}
           />
         ) : null}
         {sidebarMode === "overlay" && sidebarOpen ? (

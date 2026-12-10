@@ -10,9 +10,15 @@ import {
 } from "lucide-react";
 import { formatTimestamp } from "../../lib/format";
 import { t } from "../../locales/zh-CN";
+import type { CSSProperties } from "react";
 import type { PdfSidebarStats } from "./pdf-annotation-view";
 import { entryHasText } from "./pdf-annotation-view";
-import type { PdfSidebarEntry, PdfSidebarFilter } from "./pdf-model";
+import {
+  PDF_MARKUP_STROKE,
+  PDF_NOTE_COLOR,
+  type PdfSidebarEntry,
+  type PdfSidebarFilter,
+} from "./pdf-model";
 
 export type { PdfSidebarFilter } from "./pdf-model";
 
@@ -40,6 +46,23 @@ const FILTERS: { id: PdfSidebarFilter; label: string }[] = [
   { id: "markup", label: t("pdf.filterMarkup") },
   { id: "note", label: t("pdf.filterNote") },
 ];
+
+function cardNumberStyle(entry: PdfSidebarEntry): CSSProperties | undefined {
+  const color =
+    entry.kind === "markup" && entry.color
+      ? PDF_MARKUP_STROKE[entry.color]
+      : entry.kind === "note"
+        ? PDF_NOTE_COLOR
+        : null;
+  if (!color) {
+    return undefined;
+  }
+  return {
+    background: "color-mix(in srgb, " + color + " 9%, var(--surface))",
+    borderColor: "color-mix(in srgb, " + color + " 42%, transparent)",
+    color,
+  };
+}
 
 function entryIcon(entry: PdfSidebarEntry) {
   if (entry.kind === "ink") {
@@ -176,6 +199,7 @@ export function PdfSidebar({
               <span
                 className={"sujian-pdf-card-num kind-" + entry.kind}
                 data-pdf-card-num={entry.id}
+                style={cardNumberStyle(entry)}
                 aria-hidden="true"
               >
                 {number}

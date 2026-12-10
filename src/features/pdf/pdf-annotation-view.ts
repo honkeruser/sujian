@@ -96,10 +96,16 @@ export function exportTextEntries(pages: PdfAnnotationPages): PdfSidebarEntry[] 
   return sidebarEntries(pages).filter(entryHasText);
 }
 
-/** 高亮/划线取最后一段矩形作为页面锚点，纵向对齐该段中心。 */
-export function markupAnchorY(markup: PdfMarkup): number {
+/** 高亮/划线取最后一段矩形作为页面锚点，定位到该段末尾。 */
+export function markupAnchorPoint(
+  markup: PdfMarkup,
+): { x: number; y: number } | null {
   const rect = markup.rects[markup.rects.length - 1];
-  return rect ? rect.y + rect.h / 2 : 0.5;
+  return rect ? { x: rect.x + rect.w, y: rect.y + rect.h / 2 } : null;
+}
+
+export function markupAnchorY(markup: PdfMarkup): number {
+  return markupAnchorPoint(markup)?.y ?? 0.5;
 }
 
 export function inkAnchorY(items: readonly InkItem[]): number {
