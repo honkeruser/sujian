@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useGlobalShortcuts } from "./app/shortcuts";
@@ -17,6 +18,7 @@ import {
   appearancePatch,
 } from "./app/appearance";
 import { useWindowSizeMemory } from "./app/use-window-size";
+import { usePreventBrowserZoom, useWheelZoom } from "./app/use-wheel-zoom";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Toaster } from "./components/Toaster";
@@ -205,6 +207,32 @@ function ResizeHandle({
   );
 }
 
+function PageZoomFrame({
+  zoom,
+  children,
+}: {
+  zoom: number;
+  children: ReactNode;
+}) {
+  if (zoom === 1) {
+    return <>{children}</>;
+  }
+  // 该 Chromium 版的 zoom 只缩放内容、不缩放盒子：盒子保持 100%，
+  // 放大时正文按缩放后的布局宽度重新排版，缩小时页面仍然居中。
+  return (
+    <div
+      className="sujian-page-zoom"
+      style={{
+        zoom,
+        width: "100%",
+        height: "100%",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const treeStatus = useTreeStore((state) => state.status);
   const notebooks = useTreeStore((state) => state.notebooks);
@@ -280,6 +308,8 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const [pdfPreferences, setPdfPreferences] = useState<PdfReadingPreferences>(
     () => readPdfReadingPreferences(),
   );
+  const [pageZoom, setPageZoom] = useState(1);
+  const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
 
   useWindowSizeMemory();
   useIndexSync();
@@ -431,6 +461,23 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
   const pageSectionName = location?.section?.name ?? null;
 
   const isPdfPage = Boolean(page?.pdf);
+
+  const resolvePageZoomAnchor = useCallback((target: EventTarget | null) => {
+    if (!(target instanceof Element)) {
+      return null;
+    }
+    return target.closest<HTMLElement>(".sujian-page");
+  }, []);
+
+  useWheelZoom({
+    scroller: mainEl,
+    zoom: pageZoom,
+    enabled: Boolean(page) && !isPdfPage,
+    onZoom: setPageZoom,
+    resolveAnchor: resolvePageZoomAnchor,
+  });
+  usePreventBrowserZoom();
+
   const layout = useMemo(() => {
     const widths = {
       width: viewportWidth,
@@ -947,6 +994,7 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
         </div>
 
         <main
+          ref={setMainEl}
           className="paper-surface min-w-0 flex-1 overflow-y-auto"
           data-paper={appearance.paper.preset}
           data-paper-tint={appearance.paper.tint}
@@ -961,32 +1009,34 @@ function WorkspaceLayout({ workspace }: { workspace: WorkspaceInfo }) {
             } as CSSProperties
           }
         >
-          <PageView
-            page={page}
-            focusToken={focusTitleToken}
-            reloadToken={pageReloadToken}
-            registerFlush={registerPageFlush}
-            registerInsertMindmap={registerPageInsertMindmap}
-            registerInsertDraw={registerPageInsertDraw}
-            registerPickImage={registerPagePickImage}
-            registerFormat={registerPageFormat}
-            registerOutlineJump={registerOutlineJump}
-            revealRequest={revealRequest}
-            onOutlineChange={handleOutlineChange}
-            onActiveHeadingChange={handleActiveHeadingChange}
-            onFormatStateChange={handleFormatStateChange}
-            onRename={renamePageTitle}
-            pdfSidebarMode={layout.pdfSidebar}
-            pdfSidebarOpen={pdfSidebarVisible}
-            onTogglePdfSidebar={togglePdfSidebar}
-            onClosePdfSidebar={closePdfSidebar}
-            annotationFocus={annotationFocus}
-            onAnnotationFocusChange={handleAnnotationFocusChange}
-            autoFocusStrokes={pdfPreferences.autoFocus}
-            onAutoFocusStrokesChange={handleAutoFocusStrokesChange}
-            manualLayout={pdfPreferences.manualLayout}
-            onManualLayoutChange={handleManualLayoutChange}
-          />
+          <PageZoomFrame zoom={isPdfPage ? 1 : pageZoom}>
+            <PageView
+              page={page}
+              focusToken={focusTitleToken}
+              reloadToken={pageReloadToken}
+              registerFlush={registerPageFlush}
+              registerInsertMindmap={registerPageInsertMindmap}
+              registerInsertDraw={registerPageInsertDraw}
+              registerPickImage={registerPagePickImage}
+              registerFormat={registerPageFormat}
+              registerOutlineJump={registerOutlineJump}
+              revealRequest={revealRequest}
+              onOutlineChange={handleOutlineChange}
+              onActiveHeadingChange={handleActiveHeadingChange}
+              onFormatStateChange={handleFormatStateChange}
+              onRename={renamePageTitle}
+              pdfSidebarMode={layout.pdfSidebar}
+              pdfSidebarOpen={pdfSidebarVisible}
+              onTogglePdfSidebar={togglePdfSidebar}
+              onClosePdfSidebar={closePdfSidebar}
+              annotationFocus={annotationFocus}
+              onAnnotationFocusChange={handleAnnotationFocusChange}
+              autoFocusStrokes={pdfPreferences.autoFocus}
+              onAutoFocusStrokesChange={handleAutoFocusStrokesChange}
+              manualLayout={pdfPreferences.manualLayout}
+              onManualLayoutChange={handleManualLayoutChange}
+            />
+          </PageZoomFrame>
         </main>
 
         {inspectorDocked ? (

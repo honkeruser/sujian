@@ -39,6 +39,7 @@ import type { PageMeta, PdfDocumentInfo } from "../../lib/storage";
 import * as storage from "../../lib/storage";
 import { t } from "../../locales/zh-CN";
 import { notifyError, notifySuccess } from "../../stores/toast-store";
+import { useWheelZoom } from "../../app/use-wheel-zoom";
 import {
   INK_COLORS,
   createInkId,
@@ -298,6 +299,8 @@ export function PdfReader({
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
 
   const penPx = PEN_SIZES[sizeLevel] ?? 2.6;
   const highlighterPx = HIGHLIGHTER_SIZES[sizeLevel] ?? 16;
@@ -352,6 +355,28 @@ export function PdfReader({
   useEffect(() => {
     setScrollEl(scrollRef.current);
   }, [loading, pdfDoc]);
+
+  const resolvePdfZoomAnchor = useCallback((target: EventTarget | null) => {
+    const page =
+      target instanceof Element
+        ? target.closest<HTMLElement>(".sujian-pdf-page")
+        : null;
+    return (
+      page ?? document.getElementById("sujian-pdf-page-" + activePageRef.current)
+    );
+  }, []);
+
+  const handleWheelZoom = useCallback((next: number) => {
+    setFitMode("custom");
+    setZoom(next);
+  }, []);
+
+  useWheelZoom({
+    scroller: scrollEl,
+    zoom,
+    onZoom: handleWheelZoom,
+    resolveAnchor: resolvePdfZoomAnchor,
+  });
 
   useEffect(() => {
     let cancelled = false;
