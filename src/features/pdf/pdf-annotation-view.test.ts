@@ -6,6 +6,7 @@ import {
   entryHasText,
   exportTextEntries,
   filterSidebarEntries,
+  markupAnchorPoint,
   markupAnchorY,
   pageAnchorY,
   sidebarStats,
@@ -126,6 +127,21 @@ describe("pdf annotation sidebar", () => {
     expect(note).toBeDefined();
     expect(pageAnchorY(markup!, pages)).toBeCloseTo(0.26);
     expect(pageAnchorY(note!, pages)).toBeCloseTo(0.62);
+    expect(
+      markupAnchorPoint({
+        id: "point",
+        page: 1,
+        kind: "highlight",
+        color: "yellow",
+        rects: [
+          { x: 0.1, y: 0.2, w: 0.2, h: 0.04 },
+          { x: 0.4, y: 0.3, w: 0.25, h: 0.04 },
+        ],
+        text: "",
+        createdAt: "",
+        resolved: false,
+      }),
+    ).toEqual({ x: 0.65, y: 0.32 });
     expect(
       markupAnchorY({
         id: "empty",

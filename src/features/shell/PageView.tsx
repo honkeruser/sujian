@@ -6,6 +6,7 @@ import { t } from "../../locales/zh-CN";
 import { notifyError } from "../../stores/toast-store";
 import { EditorPane, type EditorPaneHandle } from "../editor/EditorPane";
 import { PdfReader } from "../pdf/PdfReader";
+import type { PdfLeaderLines } from "../pdf/pdf-preferences";
 import type {
   EditorFormatCommand,
   EditorFormatState,
@@ -42,6 +43,12 @@ interface PageViewProps {
   onAutoFocusStrokesChange: (value: boolean) => void;
   manualLayout: boolean;
   onManualLayoutChange: (value: boolean) => void;
+  inlineNumbers: boolean;
+  onInlineNumbersChange: (value: boolean) => void;
+  pageNumbers: boolean;
+  onPageNumbersChange: (value: boolean) => void;
+  leaderLines: PdfLeaderLines;
+  onLeaderLinesChange: (value: PdfLeaderLines) => void;
 }
 
 export function PageView({
@@ -69,6 +76,12 @@ export function PageView({
   onAutoFocusStrokesChange,
   manualLayout,
   onManualLayoutChange,
+  inlineNumbers,
+  onInlineNumbersChange,
+  pageNumbers,
+  onPageNumbersChange,
+  leaderLines,
+  onLeaderLinesChange,
 }: PageViewProps) {
   const titleRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<EditorPaneHandle>(null);
@@ -279,6 +292,12 @@ export function PageView({
         onAutoFocusStrokesChange={onAutoFocusStrokesChange}
         manualLayout={manualLayout}
         onManualLayoutChange={onManualLayoutChange}
+        inlineNumbers={inlineNumbers}
+        onInlineNumbersChange={onInlineNumbersChange}
+        pageNumbers={pageNumbers}
+        onPageNumbersChange={onPageNumbersChange}
+        leaderLines={leaderLines}
+        onLeaderLinesChange={onLeaderLinesChange}
       />
     );
   }

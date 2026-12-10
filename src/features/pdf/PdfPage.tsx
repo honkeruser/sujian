@@ -50,7 +50,11 @@ import {
   PDF_MARKUP_PEN,
   PDF_MARKUP_STROKE,
 } from "./pdf-model";
-import { inkAnchorY, markupAnchorY } from "./pdf-annotation-view";
+import {
+  inkAnchorY,
+  markupAnchorPoint,
+  markupAnchorY,
+} from "./pdf-annotation-view";
 import {
   hitTestItems,
   hitTestTopItem,
@@ -94,7 +98,8 @@ interface PdfPageProps {
   eraserPx: number;
   annotations: PdfPageAnnotations;
   annotationNumbers: Map<string, number>;
-  showAnnotationNumbers: boolean;
+  showInlineNumbers: boolean;
+  showPageNumbers: boolean;
   hoverId: string | null;
   scrollRoot: HTMLElement | null;
   flashId: string | null;
@@ -161,6 +166,7 @@ function markupStyle(markup: PdfMarkup, rect: PdfRect): CSSProperties {
     top: (top + (markup.kind === "underline" ? height : height * 0.52)) + "%",
     width: width + "%",
     height: "0px",
+    ["--markup-pen" as string]: PDF_MARKUP_PEN[markup.color],
     borderTop:
       (markup.kind === "underline" ? "2px" : "1.5px") +
       " solid " +
@@ -181,7 +187,8 @@ export function PdfPage({
   eraserPx,
   annotations,
   annotationNumbers,
-  showAnnotationNumbers,
+  showInlineNumbers,
+  showPageNumbers,
   hoverId,
   scrollRoot,
   flashId,
@@ -312,6 +319,42 @@ export function PdfPage({
       return 0;
     });
   }, [annotations.items, selectedId]);
+
+  /**
+   * 页面右侧编号列按纵向位置排序后依次错开 27px，避免相邻标注的编号重叠。
+   * 与原型 v0.6 的 layoutBadges 保持一致。
+   */
+  const pageBadgeTops = useMemo(() => {
+    const items: { id: string; y: number }[] = [];
+    if (annotations.items.length > 0 && annotationNumbers.get("ink-" + pageNumber)) {
+      items.push({ id: "ink-" + pageNumber, y: inkAnchor * display.height });
+    }
+    for (const markup of annotations.markups) {
+      if (!annotationNumbers.get(markup.id)) {
+        continue;
+      }
+      items.push({ id: markup.id, y: markupAnchorY(markup) * display.height });
+    }
+    items.sort((left, right) => left.y - right.y);
+    const tops = new Map<string, number>();
+    let previous = -100;
+    for (const item of items) {
+      let top = Math.max(14, Math.min(display.height - 14, item.y));
+      if (top < previous + 27) {
+        top = previous + 27;
+      }
+      previous = top;
+      tops.set(item.id, top);
+    }
+    return tops;
+  }, [
+    annotationNumbers,
+    annotations.items.length,
+    annotations.markups,
+    display.height,
+    inkAnchor,
+    pageNumber,
+  ]);
 
   useEffect(() => {
     if (!page || !shouldRender || !canvasRef.current) {
@@ -884,6 +927,7 @@ export function PdfPage({
                   "sujian-pdf-markup is-" +
                   markup.kind +
                   (flashId === markup.id ? " is-flash" : "") +
+                  (hoverId === markup.id ? " is-linked" : "") +
                   (markup.resolved ? " is-resolved" : "")
                 }
                 style={markupStyle(markup, rect)}
@@ -941,69 +985,6 @@ export function PdfPage({
             </button>
           ))}
         </div>
-
-        {showAnnotationNumbers ? (
-          <div className="sujian-pdf-badge-layer">
-            {annotations.items.length > 0 && annotationNumbers.get("ink-" + pageNumber) ? (
-              <button
-                type="button"
-                className={
-                  "sujian-pdf-ann-badge kind-ink" +
-                  (hoverId === "ink-" + pageNumber ? " is-linked" : "")
-                }
-                data-pdf-badge={"ink-" + pageNumber}
-                style={{ top: inkAnchor * 100 + "%" }}
-                title={t("pdf.locate")}
-                onPointerDown={(event) => event.stopPropagation()}
-                onMouseEnter={() => onHover("ink-" + pageNumber)}
-                onMouseLeave={() => onHover(null)}
-                onFocus={() => onHover("ink-" + pageNumber)}
-                onBlur={() => onHover(null)}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onBadgeClick("ink-" + pageNumber);
-                }}
-              >
-                {annotationNumbers.get("ink-" + pageNumber)}
-              </button>
-            ) : null}
-            {annotations.markups.map((markup) => {
-              const number = annotationNumbers.get(markup.id);
-              if (!number) {
-                return null;
-              }
-              return (
-                <button
-                  key={markup.id}
-                  type="button"
-                  className={
-                    "sujian-pdf-ann-badge kind-markup is-" +
-                    markup.color +
-                    (hoverId === markup.id ? " is-linked" : "")
-                  }
-                  data-pdf-badge={markup.id}
-                  style={{
-                    top: markupAnchorY(markup) * 100 + "%",
-                    borderColor: PDF_MARKUP_STROKE[markup.color],
-                    color: PDF_MARKUP_STROKE[markup.color],
-                  }}
-                  title={t("pdf.locate") + " · " + PDF_MARKUP_LABEL[markup.kind]}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onMouseEnter={() => onHover(markup.id)}
-                  onMouseLeave={() => onHover(null)}
-                  onFocus={() => onHover(markup.id)}
-                  onBlur={() => onHover(null)}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onBadgeClick(markup.id);
-                  }}
-                >
-                  {number}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
 
         <div
           ref={surfaceRef}
@@ -1076,6 +1057,152 @@ export function PdfPage({
             : null}
         </svg>
       </div>
+
+      <div className="sujian-pdf-inline-layer">
+        {annotations.items.length > 0 ? (
+          <span
+            className="sujian-pdf-ann-anchor"
+            data-pdf-anchor={"ink-" + pageNumber}
+            style={{ right: 0, top: inkAnchor * 100 + "%" }}
+          />
+        ) : null}
+        {annotations.markups.map((markup) => {
+          const point = markupAnchorPoint(markup);
+          if (!point) {
+            return null;
+          }
+          return (
+            <span
+              key={"anchor-" + markup.id}
+              className="sujian-pdf-ann-anchor"
+              data-pdf-anchor={markup.id}
+              style={{
+                left:
+                  "min(calc(" +
+                  point.x * 100 +
+                  "% + 4px), calc(100% - 1px))",
+                top: point.y * 100 + "%",
+              }}
+            />
+          );
+        })}
+        {showInlineNumbers
+          ? annotations.markups.map((markup) => {
+              const number = annotationNumbers.get(markup.id);
+              const point = markupAnchorPoint(markup);
+              if (!number || !point) {
+                return null;
+              }
+              return (
+                <button
+                  key={"inline-" + markup.id}
+                  type="button"
+                  className={
+                    "sujian-pdf-inline-badge kind-markup is-" +
+                    markup.color +
+                    (hoverId === markup.id ? " is-linked" : "")
+                  }
+                  data-pdf-inline={markup.id}
+                  style={{
+                    left:
+                      "min(calc(" +
+                      point.x * 100 +
+                      "% + 4px), calc(100% - 19px))",
+                    top:
+                      "clamp(10px, " +
+                      point.y * 100 +
+                      "%, calc(100% - 10px))",
+                    borderColor: PDF_MARKUP_STROKE[markup.color],
+                    color: PDF_MARKUP_STROKE[markup.color],
+                  }}
+                  title={
+                    t("pdf.locate") + " · " + PDF_MARKUP_LABEL[markup.kind]
+                  }
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onMouseEnter={() => onHover(markup.id)}
+                  onMouseLeave={() => onHover(null)}
+                  onFocus={() => onHover(markup.id)}
+                  onBlur={() => onHover(null)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onBadgeClick(markup.id);
+                  }}
+                >
+                  {number}
+                </button>
+              );
+            })
+          : null}
+      </div>
+
+      {showPageNumbers ? (
+        <div className="sujian-pdf-badge-layer">
+          {annotations.items.length > 0 && annotationNumbers.get("ink-" + pageNumber) ? (
+            <button
+              type="button"
+              className={
+                "sujian-pdf-ann-badge kind-ink" +
+                (hoverId === "ink-" + pageNumber ? " is-linked" : "")
+              }
+              data-pdf-badge={"ink-" + pageNumber}
+              style={{
+                top:
+                  (pageBadgeTops.get("ink-" + pageNumber) ??
+                    inkAnchor * display.height) + "px",
+              }}
+              title={t("pdf.locate")}
+              onPointerDown={(event) => event.stopPropagation()}
+              onMouseEnter={() => onHover("ink-" + pageNumber)}
+              onMouseLeave={() => onHover(null)}
+              onFocus={() => onHover("ink-" + pageNumber)}
+              onBlur={() => onHover(null)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onBadgeClick("ink-" + pageNumber);
+              }}
+            >
+              {annotationNumbers.get("ink-" + pageNumber)}
+            </button>
+          ) : null}
+          {annotations.markups.map((markup) => {
+            const number = annotationNumbers.get(markup.id);
+            if (!number) {
+              return null;
+            }
+            return (
+              <button
+                key={markup.id}
+                type="button"
+                className={
+                  "sujian-pdf-ann-badge kind-markup is-" +
+                  markup.color +
+                  (hoverId === markup.id ? " is-linked" : "")
+                }
+                data-pdf-badge={markup.id}
+                style={{
+                  top:
+                    (pageBadgeTops.get(markup.id) ??
+                      markupAnchorY(markup) * display.height) + "px",
+                  borderColor: PDF_MARKUP_STROKE[markup.color],
+                  color: PDF_MARKUP_STROKE[markup.color],
+                }}
+                title={t("pdf.locate") + " · " + PDF_MARKUP_LABEL[markup.kind]}
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseEnter={() => onHover(markup.id)}
+                onMouseLeave={() => onHover(null)}
+                onFocus={() => onHover(markup.id)}
+                onBlur={() => onHover(null)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onBadgeClick(markup.id);
+                }}
+              >
+                {number}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }
