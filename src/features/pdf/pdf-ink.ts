@@ -5,10 +5,18 @@ import {
   type InkItem,
   type InkPoint,
   type InkShape,
+  type InkShapeKind,
+  type InkShapeStyle,
   type InkStroke,
   type InkStrokeTool,
 } from "../../blocks/ink/ink-model";
 import { distanceToSegment } from "../../blocks/ink/ink-geometry";
+import {
+  isOpenShapeKind,
+  shapeBox,
+  shapeEndpointInfo,
+  shapePathData,
+} from "../../blocks/ink/ink-shape";
 
 /** Ink size is stored in per-mille of page width, not CSS pixels. */
 export function inkSizeFromScreen(
@@ -42,6 +50,8 @@ export function toPixelItem(item: InkItem, width: number, height: number): InkIt
     y1: item.y1 * height,
     x2: item.x2 * width,
     y2: item.y2 * height,
+    radius:
+      typeof item.radius === "number" ? Math.max(0, item.radius * scale) : item.radius,
   };
 }
 
@@ -79,7 +89,18 @@ export function makeArrow(
   start: { x: number; y: number },
   end: { x: number; y: number },
 ): InkShape {
-  return createInkShape("arrow", color, size, start.x, start.y, end.x, end.y);
+  return makeShape("arrow", color, size, start, end, {});
+}
+
+export function makeShape(
+  kind: InkShapeKind,
+  color: string,
+  size: number,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  style: Partial<InkShapeStyle>,
+): InkShape {
+  return createInkShape(kind, color, size, start.x, start.y, end.x, end.y, style);
 }
 
 function strokeHit(
@@ -122,12 +143,62 @@ function shapeHit(
   width: number,
   height: number,
 ): boolean {
-  const x1 = shape.x1 * width;
-  const y1 = shape.y1 * height;
-  const x2 = shape.x2 * width;
-  const y2 = shape.y2 * height;
-  const threshold = radius + (shape.size / 1000) * width;
-  return distanceToSegment(x, y, x1, y1, x2, y2) <= threshold;
+  const pixel = toPixelItem(shape, width, height);
+  if (isInkStroke(pixel)) {
+    return false;
+  }
+  const data = shapePathData(pixel);
+  if (!data) {
+    return false;
+  }
+  const threshold = radius + pixel.size * 0.5;
+  const context = hitContext();
+  if (context && typeof Path2D !== "undefined") {
+    const path = new Path2D(data);
+    context.lineWidth = Math.max(6, pixel.size + 8 + radius * 2);
+    if (isOpenShapeKind(pixel.shape)) {
+      return context.isPointInStroke(path, x, y);
+    }
+    if (
+      pixel.fill !== "none" ||
+      pixel.shape === "callout" ||
+      pixel.shape === "highlight-box"
+    ) {
+      if (context.isPointInPath(path, x, y)) {
+        return true;
+      }
+    }
+    if (context.isPointInStroke(path, x, y)) {
+      return true;
+    }
+  }
+  if (isOpenShapeKind(pixel.shape)) {
+    const info = shapeEndpointInfo(pixel);
+    const slack = Math.max(10, threshold);
+    return (
+      Math.hypot(x - info.start.x, y - info.start.y) <= slack ||
+      Math.hypot(x - info.end.x, y - info.end.y) <= slack
+    );
+  }
+  const box = shapeBox(pixel);
+  return (
+    x >= box.left - threshold &&
+    x <= box.right + threshold &&
+    y >= box.top - threshold &&
+    y <= box.bottom + threshold
+  );
+}
+
+let hitCanvas: HTMLCanvasElement | null = null;
+
+function hitContext(): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  if (!hitCanvas) {
+    hitCanvas = document.createElement("canvas");
+  }
+  return hitCanvas.getContext("2d");
 }
 
 export function hitTestItems(
@@ -148,6 +219,19 @@ export function hitTestItems(
     }
   }
   return hits;
+}
+
+/** 形状工具点击时取最上层命中项。 */
+export function hitTestTopItem(
+  items: InkItem[],
+  x: number,
+  y: number,
+  radius: number,
+  width: number,
+  height: number,
+): InkItem | null {
+  const hits = hitTestItems(items, x, y, radius, width, height);
+  return hits.length > 0 ? items.find((item) => item.id === hits[hits.length - 1]) ?? null : null;
 }
 
 export function removeItems(items: InkItem[], ids: ReadonlySet<string>): InkItem[] {

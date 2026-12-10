@@ -5,8 +5,9 @@ import {
   parseInkDocument,
   type InkItem,
 } from "../../blocks/ink/ink-model";
+import { shapeLabel } from "./pdf-shape-catalog";
 
-export type PdfTool = "select" | "pen" | "highlighter" | "eraser" | "arrow" | "note";
+export type PdfTool = "select" | "pen" | "highlighter" | "eraser" | "shape" | "note";
 export type PdfMarkupKind = "highlight" | "underline" | "strike";
 export type PdfMarkupColor = "yellow" | "green" | "blue" | "pink";
 export type PdfSidebarFilter = "all" | "ink" | "markup" | "note";
@@ -323,12 +324,16 @@ export function sidebarEntries(pages: PdfAnnotationPages): PdfSidebarEntry[] {
     }
     if (page.items.length > 0) {
       const first = page.items[0];
+      const shapeCount = page.items.filter((item) => isInkShape(item)).length;
       entries.push({
         id: "ink-" + key,
         page: pageNumber,
         kind: "ink",
-        title: "手写",
-        text: first && isInkShape(first) ? "箭头" : "手写笔画",
+        title: shapeCount > 0 ? "形状" : "手写",
+        text:
+          first && isInkShape(first)
+            ? shapeLabel(first.shape) + (page.items.length > 1 ? " 等 " + page.items.length + " 个" : "")
+            : "手写笔画",
         createdAt: "",
         resolved: false,
         count: page.items.length,
@@ -402,7 +407,7 @@ export function buildMarkdownSummary(
       lines.push("", "## 第 " + entry.page + " 页", "");
     }
     if (entry.kind === "ink") {
-      lines.push("- **手写**：" + entry.count + " 笔");
+      lines.push("- **" + entry.title + "**：" + entry.count + " 个");
     } else if (entry.kind === "note") {
       lines.push("- **便签**：" + entry.text.replace(/\n+/g, " "));
     } else {

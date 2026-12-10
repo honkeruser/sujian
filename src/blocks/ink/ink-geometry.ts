@@ -4,6 +4,7 @@ import {
   type InkItem,
   type InkPoint,
 } from "./ink-model";
+import { shapeVisualBounds } from "./ink-shape";
 
 export interface InkBounds {
   minX: number;
@@ -53,11 +54,12 @@ export function itemBounds(item: InkItem): InkBounds | null {
     }
     return { minX, minY, maxX, maxY };
   }
+  const box = shapeVisualBounds(item);
   return {
-    minX: Math.min(item.x1, item.x2),
-    minY: Math.min(item.y1, item.y2),
-    maxX: Math.max(item.x1, item.x2),
-    maxY: Math.max(item.y1, item.y2),
+    minX: box.left,
+    minY: box.top,
+    maxX: box.right,
+    maxY: box.bottom,
   };
 }
 
@@ -91,6 +93,94 @@ export function pointInBounds(x: number, y: number, bounds: InkBounds, padding =
 
 export function boundsIntersect(a: InkBounds, b: InkBounds): boolean {
   return !(a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY);
+}
+
+/** 点到包围盒的最短距离；用于判断新笔画是否落在上一组的书写范围内。 */
+export function distanceToBounds(x: number, y: number, bounds: InkBounds): number {
+  const dx = x < bounds.minX ? bounds.minX - x : x > bounds.maxX ? x - bounds.maxX : 0;
+  const dy = y < bounds.minY ? bounds.minY - y : y > bounds.maxY ? y - bounds.maxY : 0;
+  return Math.hypot(dx, dy);
+}
+
+/** 把命中的任意条目扩展成它所在的整组。旧数据没有 groupId，仍按单笔处理。 */
+export function expandSelectionToGroups(
+  items: readonly InkItem[],
+  ids: ReadonlySet<string>,
+): Set<string> {
+  const groupIds = new Set<string>();
+  for (const item of items) {
+    if (item.groupId && ids.has(item.id)) {
+      groupIds.add(item.groupId);
+    }
+  }
+  if (groupIds.size === 0) {
+    return new Set(ids);
+  }
+  const expanded = new Set(ids);
+  for (const item of items) {
+    if (item.groupId && groupIds.has(item.groupId)) {
+      expanded.add(item.id);
+    }
+  }
+  return expanded;
+}
+
+/**
+ * 框选：默认碰到即选。笔画按笔宽外扩，避免边缘只差一两像素就漏选。
+ * 分组扩展由调用方负责，保持这里只做几何判断。
+ */
+export function marqueeSelect(items: readonly InkItem[], bounds: InkBounds): Set<string> {
+  const selected = new Set<string>();
+  for (const item of items) {
+    const itemBox = itemBounds(item);
+    if (!itemBox) {
+      continue;
+    }
+    const padding = Math.max(0, item.size / 2 + 1.5);
+    if (
+      boundsIntersect(bounds, {
+        minX: itemBox.minX - padding,
+        minY: itemBox.minY - padding,
+        maxX: itemBox.maxX + padding,
+        maxY: itemBox.maxY + padding,
+      })
+    ) {
+      selected.add(item.id);
+    }
+  }
+  return selected;
+}
+
+/**
+ * 平移限制在正文内，但只阻止继续越界，不把已经压边的笔画强行推回。
+ * page 是正文在墨迹坐标系里的实际范围；无效时不限制。
+ */
+export function clampInkTranslation(
+  bounds: InkBounds | null,
+  dx: number,
+  dy: number,
+  page: InkBounds | null,
+  padding = 2,
+): { dx: number; dy: number } {
+  if (
+    !bounds ||
+    !page ||
+    page.maxX - page.minX < 4 ||
+    page.maxY - page.minY < 4
+  ) {
+    return { dx, dy };
+  }
+  const left = page.minX + padding;
+  const right = page.maxX - padding;
+  const top = page.minY + padding;
+  const bottom = page.maxY - padding;
+  const minDx = bounds.minX < left ? 0 : left - bounds.minX;
+  const maxDx = bounds.maxX > right ? 0 : right - bounds.maxX;
+  const minDy = bounds.minY < top ? 0 : top - bounds.minY;
+  const maxDy = bounds.maxY > bottom ? 0 : bottom - bounds.maxY;
+  const clampedX = minDx > maxDx ? 0 : Math.min(maxDx, Math.max(minDx, dx));
+  const clampedY = minDy > maxDy ? 0 : Math.min(maxDy, Math.max(minDy, dy));
+  return { dx: clampedX, dy: clampedY };
 }
 
 function ellipseDistance(
