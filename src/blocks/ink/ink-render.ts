@@ -3,6 +3,16 @@ import { getStroke, type StrokeOptions } from "perfect-freehand";
 import type { InkPoint2D } from "./ink-geometry";
 import { itemBounds, unionBounds } from "./ink-geometry";
 import {
+  isOpenShapeKind,
+  shapeBox,
+  shapeCapPaint,
+  shapeHandles,
+  shapePathData,
+  shapeVisualBounds,
+  supportsShapeCaps,
+  supportsShapeDouble,
+} from "./ink-shape";
+import {
   INK_COLORS,
   isInkShape,
   isInkStroke,
@@ -266,32 +276,13 @@ export function inkArrowHeadPoints(shape: InkShape): InkPoint2D[] {
   ];
 }
 
-function arrowHead(ctx: CanvasRenderingContext2D, shape: InkShape): void {
-  const points = inkArrowHeadPoints(shape);
-  const first = points[0];
-  if (!first) {
-    return;
-  }
-  ctx.beginPath();
-  ctx.moveTo(first.x, first.y);
-  for (let index = 1; index < points.length; index += 1) {
-    const point = points[index];
-    if (point) {
-      ctx.lineTo(point.x, point.y);
-    }
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
 function drawShape(
   ctx: CanvasRenderingContext2D,
   shape: InkShape,
   palette: Record<string, string>,
 ): void {
-  const dx = shape.x2 - shape.x1;
-  const dy = shape.y2 - shape.y1;
-  if (Math.hypot(dx, dy) < 1) {
+  const data = shapePathData(shape);
+  if (!data) {
     return;
   }
   const color = resolveInkColor(shape.color, palette);
@@ -301,32 +292,146 @@ function drawShape(
   ctx.lineWidth = Math.max(0.5, shape.size);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  if (shape.shape === "line" || shape.shape === "arrow") {
-    ctx.beginPath();
-    ctx.moveTo(shape.x1, shape.y1);
-    ctx.lineTo(shape.x2, shape.y2);
-    ctx.stroke();
-    if (shape.shape === "arrow") {
-      arrowHead(ctx, shape);
-    }
-  } else if (shape.shape === "rect") {
-    const left = Math.min(shape.x1, shape.x2);
-    const top = Math.min(shape.y1, shape.y2);
-    const width = Math.abs(dx);
-    const height = Math.abs(dy);
-    if (width > 0 && height > 0) {
-      ctx.strokeRect(left, top, width, height);
+  const path = new Path2D(data);
+  applyShapeDash(ctx, shape);
+  if (isOpenShapeKind(shape.shape)) {
+    ctx.stroke(path);
+    if (supportsShapeCaps(shape.shape)) {
+      for (const atStart of [true, false]) {
+        const cap = shapeCapPaint(shape, atStart ? shape.startCap : shape.endCap, atStart);
+        if (!cap) {
+          continue;
+        }
+        const capPath = new Path2D(cap.data);
+        if (cap.fill) {
+          ctx.fill(capPath);
+        } else {
+          ctx.stroke(capPath);
+        }
+      }
     }
   } else {
-    const cx = (shape.x1 + shape.x2) / 2;
-    const cy = (shape.y1 + shape.y2) / 2;
-    const rx = Math.abs(dx) / 2;
-    const ry = Math.abs(dy) / 2;
-    if (rx > 0 && ry > 0) {
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.stroke();
+    if (shape.shape === "highlight-box") {
+      ctx.globalAlpha *= 0.34;
+      ctx.fill(path);
+      ctx.restore();
+      return;
     }
+    if (shape.fill === "soft") {
+      ctx.save();
+      ctx.globalAlpha *= 0.14;
+      ctx.fill(path);
+      ctx.restore();
+    } else if (shape.fill === "hatch") {
+      ctx.save();
+      ctx.globalAlpha *= 0.24;
+      ctx.fillStyle = hatchPattern(ctx, color);
+      ctx.fill(path);
+      ctx.restore();
+    }
+    ctx.stroke(path);
+    if (shape.double && supportsShapeDouble(shape.shape)) {
+      drawInnerStroke(ctx, shape, path);
+    }
+  }
+  if (shape.shape === "callout") {
+    drawCalloutText(ctx, shape, color);
+  }
+  ctx.restore();
+}
+
+function applyShapeDash(ctx: CanvasRenderingContext2D, shape: InkShape): void {
+  const width = Math.max(0.5, shape.size);
+  if (shape.dash === "dashed") {
+    ctx.setLineDash([Math.max(4, width * 3.4), Math.max(3, width * 2.2)]);
+  } else if (shape.dash === "dotted") {
+    ctx.setLineDash([Math.max(0.8, width * 0.6), Math.max(3, width * 2.2)]);
+    ctx.lineCap = "round";
+  } else {
+    ctx.setLineDash([]);
+  }
+}
+
+function drawInnerStroke(
+  ctx: CanvasRenderingContext2D,
+  shape: InkShape,
+  path: Path2D,
+): void {
+  const box = shapeBox(shape);
+  if (box.width < 6 || box.height < 6) {
+    return;
+  }
+  const gap = Math.max(1.6, shape.size * 1.5);
+  const sx = Math.max(0.2, 1 - (gap * 2) / box.width);
+  const sy = Math.max(0.2, 1 - (gap * 2) / box.height);
+  ctx.save();
+  ctx.translate(box.cx, box.cy);
+  ctx.scale(sx, sy);
+  ctx.translate(-box.cx, -box.cy);
+  ctx.stroke(path);
+  ctx.restore();
+}
+
+function hatchPattern(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
+  if (typeof document === "undefined") {
+    return color;
+  }
+  const size = 8;
+  const tile = document.createElement("canvas");
+  tile.width = size;
+  tile.height = size;
+  const patternContext = tile.getContext("2d");
+  if (!patternContext) {
+    return color;
+  }
+  patternContext.strokeStyle = color;
+  patternContext.globalAlpha = 0.55;
+  patternContext.lineWidth = 1;
+  patternContext.beginPath();
+  patternContext.moveTo(-2, size + 2);
+  patternContext.lineTo(size + 2, -2);
+  patternContext.stroke();
+  return ctx.createPattern(tile, "repeat") ?? color;
+}
+
+function drawCalloutText(
+  ctx: CanvasRenderingContext2D,
+  shape: InkShape,
+  color: string,
+): void {
+  const box = shapeBox(shape);
+  const text = shape.text || "标注文字";
+  const padding = 14;
+  const maxWidth = Math.max(10, box.width - padding * 2);
+  ctx.save();
+  ctx.font = '13px "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif';
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const lines: string[] = [];
+  let current = "";
+  for (const char of Array.from(text)) {
+    const test = current + char;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = char;
+    } else {
+      current = test;
+    }
+  }
+  if (current) {
+    lines.push(current);
+  }
+  if (lines.length === 0) {
+    lines.push("");
+  }
+  const lineHeight = 19;
+  const startY = box.top + (box.height - lines.length * lineHeight) / 2 + lineHeight / 2;
+  ctx.beginPath();
+  ctx.rect(box.left + 2, box.top + 2, Math.max(1, box.width - 4), Math.max(1, box.height - 4));
+  ctx.clip();
+  for (let index = 0; index < lines.length; index += 1) {
+    ctx.fillText(lines[index] ?? "", box.left + padding, startY + index * lineHeight);
   }
   ctx.restore();
 }
@@ -426,6 +531,92 @@ export function renderLiveLayer(
   ctx.save();
   ctx.translate(0, -geometry.originY);
   drawItem(ctx, item, palette);
+  ctx.restore();
+}
+
+export interface InkSelectionLayerOptions extends InkCanvasGeometry {
+  item: InkItem | null;
+  accent?: string;
+  label?: string;
+}
+
+/** PDF 页面上的形状选中框：虚线圈选、八个缩放点和尺寸标签。 */
+export function renderSelectionLayer(
+  canvas: HTMLCanvasElement | null,
+  options: InkSelectionLayerOptions,
+): void {
+  if (!canvas || options.width < 1 || options.height < 1) {
+    return;
+  }
+  const ctx = prepareCanvas(canvas, options.width, options.height, options.dpr);
+  if (!ctx) {
+    return;
+  }
+  const item = options.item;
+  if (!item) {
+    return;
+  }
+  const shapeBounds = isInkShape(item) ? shapeVisualBounds(item) : null;
+  const bounds = shapeBounds
+    ? {
+        minX: shapeBounds.left,
+        minY: shapeBounds.top,
+        maxX: shapeBounds.right,
+        maxY: shapeBounds.bottom,
+      }
+    : itemBounds(item);
+  if (!bounds) {
+    return;
+  }
+  const accent = options.accent ?? readAccentColor();
+  const pad = 6;
+  ctx.save();
+  ctx.translate(0, -options.originY);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.globalAlpha = 0.8;
+  ctx.strokeRect(
+    bounds.minX - pad,
+    bounds.minY - pad,
+    Math.max(1, bounds.maxX - bounds.minX + pad * 2),
+    Math.max(1, bounds.maxY - bounds.minY + pad * 2),
+  );
+  ctx.setLineDash([]);
+  if (isInkShape(item)) {
+    for (const handle of shapeHandles(item)) {
+      ctx.beginPath();
+      ctx.arc(handle.x, handle.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+  const width = Math.max(1, bounds.maxX - bounds.minX);
+  const height = Math.max(1, bounds.maxY - bounds.minY);
+  const label =
+    options.label ??
+    (isInkShape(item) && isOpenShapeKind(item.shape)
+      ? "形状 · " + Math.round(Math.hypot(item.x2 - item.x1, item.y2 - item.y1)) + "px"
+      : "形状 · " + Math.round(width) + "×" + Math.round(height));
+  ctx.font = '10px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+  const textWidth = ctx.measureText(label).width;
+  const labelX = Math.min(
+    Math.max(bounds.minX - pad, 4),
+    Math.max(4, options.width - textWidth - 18),
+  );
+  let labelY = bounds.minY - pad - 22;
+  if (labelY < 4) {
+    labelY = bounds.maxY + pad + 6;
+  }
+  ctx.globalAlpha = 0.94;
+  ctx.fillStyle = accent;
+  ctx.fillRect(labelX, labelY, textWidth + 14, 18);
+  ctx.fillStyle = "#ffffff";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, labelX + 7, labelY + 9);
   ctx.restore();
 }
 

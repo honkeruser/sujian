@@ -2,8 +2,15 @@ import { getStroke } from "perfect-freehand";
 
 import { itemBounds } from "./ink-geometry";
 import {
+  isOpenShapeKind,
+  shapeBox,
+  shapeCapPaint,
+  shapePathData,
+  supportsShapeCaps,
+  supportsShapeDouble,
+} from "./ink-shape";
+import {
   LIGHT_INK_PALETTE,
-  inkArrowHeadPoints,
   inkStrokeAlpha,
   resolveInkColor,
   strokeOptions,
@@ -143,95 +150,165 @@ function shapeElement(
   shape: InkShape,
   palette: Record<string, string>,
 ): string {
-  const dx = shape.x2 - shape.x1;
-  const dy = shape.y2 - shape.y1;
+  const data = shapePathData(shape);
+  if (!data) {
+    return "";
+  }
   const color = escapeAttribute(resolveInkColor(shape.color, palette));
   const width = Math.max(0.5, safeSize(shape.size, 2));
+  const dash = dashAttribute(shape);
   const common =
     ' fill="none" stroke="' +
     color +
     '" stroke-width="' +
     format(width) +
-    '" stroke-linecap="round" stroke-linejoin="round"';
-  if (shape.shape === "line" || shape.shape === "arrow") {
-    if (Math.hypot(dx, dy) < 1) {
-      return "";
+    '" stroke-linecap="round" stroke-linejoin="round"' +
+    dash;
+  if (isOpenShapeKind(shape.shape)) {
+    const parts: string[] = ['<path d="' + data + '"/>'];
+    if (supportsShapeCaps(shape.shape)) {
+      for (const atStart of [true, false]) {
+        const cap = shapeCapPaint(shape, atStart ? shape.startCap : shape.endCap, atStart);
+        if (!cap) {
+          continue;
+        }
+        parts.push(
+          '<path d="' +
+            cap.data +
+            '" fill="' +
+            (cap.fill ? color : "none") +
+            '" stroke="' +
+            (cap.fill ? "none" : color) +
+            '" stroke-width="' +
+            format(width) +
+            '" stroke-linecap="round" stroke-linejoin="round"/>',
+        );
+      }
     }
-    const line =
-      '<line x1="' +
-      format(shape.x1) +
-      '" y1="' +
-      format(shape.y1) +
-      '" x2="' +
-      format(shape.x2) +
-      '" y2="' +
-      format(shape.y2) +
-      '"/>';
-    if (shape.shape !== "arrow") {
-      return "<g" + common + ">" + line + "</g>";
-    }
-    const head = inkArrowHeadPoints(shape);
-    if (head.length < 3) {
-      return "<g" + common + ">" + line + "</g>";
-    }
-    const polygon = head
-      .map((point) => format(point.x) + "," + format(point.y))
-      .join(" ");
+    return "<g" + common + ">" + parts.join("") + "</g>";
+  }
+  if (shape.shape === "highlight-box") {
     return (
-      "<g" +
-      common +
-      ">" +
-      line +
-      '<polygon points="' +
-      polygon +
+      '<g opacity="0.34"><path d="' +
+      data +
       '" fill="' +
       color +
       '" stroke="none"/></g>'
     );
   }
-  if (shape.shape === "rect") {
-    const left = Math.min(shape.x1, shape.x2);
-    const top = Math.min(shape.y1, shape.y2);
-    const rectWidth = Math.abs(dx);
-    const rectHeight = Math.abs(dy);
-    if (rectWidth <= 0 || rectHeight <= 0) {
-      return "";
+  const parts: string[] = [];
+  if (shape.fill === "soft") {
+    parts.push('<path d="' + data + '" fill="' + color + '" fill-opacity="0.14" stroke="none"/>');
+  } else if (shape.fill === "hatch") {
+    // 离线 SVG 不引入 pattern/url 资源，用低透明度填色近似斜线填充。
+    parts.push('<path d="' + data + '" fill="' + color + '" fill-opacity="0.18" stroke="none"/>');
+  }
+  parts.push('<path d="' + data + '"/>');
+  if (shape.double && supportsShapeDouble(shape.shape)) {
+    const box = shapeBox(shape);
+    if (box.width >= 6 && box.height >= 6) {
+      const gap = Math.max(1.6, shape.size * 1.5);
+      const sx = Math.max(0.2, 1 - (gap * 2) / box.width);
+      const sy = Math.max(0.2, 1 - (gap * 2) / box.height);
+      parts.push(
+        '<path d="' +
+          data +
+          '" transform="translate(' +
+          format(box.cx) +
+          " " +
+          format(box.cy) +
+          ") scale(" +
+          format(sx) +
+          " " +
+          format(sy) +
+          ") translate(" +
+          format(-box.cx) +
+          " " +
+          format(-box.cy) +
+          ')"/>',
+      );
     }
+  }
+  if (shape.shape === "callout") {
+    const text = calloutTextElement(shape, color);
+    if (text) {
+      parts.push(text);
+    }
+  }
+  return "<g" + common + ">" + parts.join("") + "</g>";
+}
+
+function dashAttribute(shape: InkShape): string {
+  const width = Math.max(0.5, safeSize(shape.size, 2));
+  if (shape.dash === "dashed") {
     return (
-      "<g" +
-      common +
-      ">" +
-      '<rect x="' +
-      format(left) +
-      '" y="' +
-      format(top) +
-      '" width="' +
-      format(rectWidth) +
-      '" height="' +
-      format(rectHeight) +
-      '"/></g>'
+      ' stroke-dasharray="' +
+      format(Math.max(4, width * 3.4)) +
+      " " +
+      format(Math.max(3, width * 2.2)) +
+      '"'
     );
   }
-  const cx = (shape.x1 + shape.x2) / 2;
-  const cy = (shape.y1 + shape.y2) / 2;
-  const rx = Math.abs(dx) / 2;
-  const ry = Math.abs(dy) / 2;
-  if (rx <= 0 || ry <= 0) {
+  if (shape.dash === "dotted") {
+    return (
+      ' stroke-dasharray="' +
+      format(Math.max(0.8, width * 0.6)) +
+      " " +
+      format(Math.max(3, width * 2.2)) +
+      '"'
+    );
+  }
+  return "";
+}
+
+function calloutTextElement(shape: InkShape, color: string): string {
+  const box = shapeBox(shape);
+  const text = (shape.text || "标注文字").slice(0, 500);
+  const padding = 14;
+  const maxWidth = Math.max(10, box.width - padding * 2);
+  const maxChars = Math.max(1, Math.floor(maxWidth / 13));
+  const lines: string[] = [];
+  let current = "";
+  for (const char of Array.from(text)) {
+    if (Array.from(current).length >= maxChars && current) {
+      lines.push(current);
+      current = char;
+    } else {
+      current += char;
+    }
+  }
+  if (current) {
+    lines.push(current);
+  }
+  if (lines.length === 0) {
     return "";
   }
+  const lineHeight = 19;
+  const startY = box.top + (box.height - lines.length * lineHeight) / 2 + lineHeight / 2;
+  const spans = lines
+    .map((line, index) => {
+      const dy = index === 0 ? 0 : lineHeight;
+      return (
+        '<tspan x="' +
+        format(box.left + padding) +
+        '" dy="' +
+        format(dy) +
+        '">' +
+        escapeAttribute(line) +
+        "</tspan>"
+      );
+    })
+    .join("");
   return (
-    "<g" +
-    common +
-    ">" +
-    '<ellipse cx="' +
-    format(cx) +
-    '" cy="' +
-    format(cy) +
-    '" rx="' +
-    format(rx) +
-    '" ry="' +
-    format(ry) +
-    '"/></g>'
+    '<text x="' +
+    format(box.left + padding) +
+    '" y="' +
+    format(startY) +
+    '" fill="' +
+    color +
+    '" stroke="none" font-size="13" font-family="Segoe UI, Microsoft YaHei UI, PingFang SC, sans-serif">' +
+    spans +
+    "</text>"
   );
 }
 
