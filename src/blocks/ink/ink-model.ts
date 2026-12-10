@@ -23,13 +23,52 @@ export type InkColor = (typeof INK_COLORS)[number]["id"];
 export const INK_COLOR_IDS = new Set<string>(INK_COLORS.map((color) => color.id));
 
 export type InkStrokeTool = "pen" | "ballpoint" | "pencil" | "highlighter";
-export type InkShapeKind = "line" | "arrow" | "rect" | "ellipse";
+
+/** PDF 批注支持的全部形状。虚线是 line + dash 的预设，不单独占一种几何。 */
+export const INK_SHAPE_KINDS = [
+  "line",
+  "double-line",
+  "wavy",
+  "arrow",
+  "arrow-open",
+  "arrow-double",
+  "arrow-elbow",
+  "arrow-curve",
+  "rect",
+  "square",
+  "round-rect",
+  "ellipse",
+  "circle",
+  "triangle",
+  "diamond",
+  "star",
+  "callout",
+  "highlight-box",
+] as const;
+
+export type InkShapeKind = (typeof INK_SHAPE_KINDS)[number];
+export type InkShapeDash = "solid" | "dashed" | "dotted";
+export type InkShapeFill = "none" | "soft" | "hatch";
+export type InkShapeCap = "none" | "arrow" | "open" | "dot";
+
+export interface InkShapeStyle {
+  dash: InkShapeDash;
+  double: boolean;
+  fill: InkShapeFill;
+  startCap: InkShapeCap;
+  endCap: InkShapeCap;
+  /** 与 size 相同的页面宽度口径（千分之一页宽）。 */
+  radius: number;
+  text?: string;
+}
 
 /** [x, y, pressure]，pressure 取 0..1。 */
 export type InkPoint = [number, number, number];
 
 export interface InkStroke {
   id: string;
+  /** 同一次连续书写产生的笔画共享分组 id；旧文件没有这个字段。 */
+  groupId?: string;
   type: "stroke";
   tool: InkStrokeTool;
   color: string;
@@ -39,6 +78,8 @@ export interface InkStroke {
 
 export interface InkShape {
   id: string;
+  /** 形状也可参与整组移动；没有分组时视为独立对象。 */
+  groupId?: string;
   type: "shape";
   shape: InkShapeKind;
   color: string;
@@ -47,6 +88,13 @@ export interface InkShape {
   y1: number;
   x2: number;
   y2: number;
+  dash?: InkShapeDash;
+  double?: boolean;
+  fill?: InkShapeFill;
+  startCap?: InkShapeCap;
+  endCap?: InkShapeCap;
+  radius?: number;
+  text?: string;
 }
 
 export type InkItem = InkStroke | InkShape;
@@ -81,7 +129,10 @@ export const INK_LIMITS = {
 } as const;
 
 const STROKE_TOOLS: ReadonlySet<string> = new Set(["pen", "ballpoint", "pencil", "highlighter"]);
-const SHAPE_KINDS: ReadonlySet<string> = new Set(["line", "arrow", "rect", "ellipse"]);
+const SHAPE_KINDS: ReadonlySet<string> = new Set(INK_SHAPE_KINDS);
+const SHAPE_DASHES: ReadonlySet<string> = new Set(["solid", "dashed", "dotted"]);
+const SHAPE_FILLS: ReadonlySet<string> = new Set(["none", "soft", "hatch"]);
+const SHAPE_CAPS: ReadonlySet<string> = new Set(["none", "arrow", "open", "dot"]);
 const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 
 let idCounter = 0;
@@ -123,6 +174,7 @@ export function createInkStroke(
   color: string,
   size: number,
   points: InkPoint[],
+  groupId?: string,
 ): InkStroke {
   return {
     id: createInkId(tool === "highlighter" ? "hl" : "s"),
@@ -131,6 +183,7 @@ export function createInkStroke(
     color: normalizeInkColor(color),
     size: clampNumber(size, INK_LIMITS.minSize, INK_LIMITS.maxSize, 3),
     points,
+    ...(groupId ? { groupId } : {}),
   };
 }
 
@@ -142,7 +195,10 @@ export function createInkShape(
   y1: number,
   x2: number,
   y2: number,
+  groupId?: string,
+  style: Partial<InkShapeStyle> = {},
 ): InkShape {
+  const merged: InkShapeStyle = { ...defaultShapeStyle(shape), ...style };
   return {
     id: createInkId("sh"),
     type: "shape",
@@ -153,6 +209,38 @@ export function createInkShape(
     y1,
     x2,
     y2,
+    ...(groupId ? { groupId } : {}),
+    dash: merged.dash,
+    double: merged.double,
+    fill: merged.fill,
+    startCap: merged.startCap,
+    endCap: merged.endCap,
+    radius: clampNumber(merged.radius, 0, 1000, 12),
+    ...(shape === "callout"
+      ? { text: (merged.text ?? "").slice(0, 500) || "标注文字" }
+      : {}),
+  };
+}
+
+/** 新建形状时按形状类型带入的默认样式，和原型里的 presetStyle 一致。 */
+export function defaultShapeStyle(shape: InkShapeKind): InkShapeStyle {
+  const arrowCap: InkShapeCap =
+    shape === "arrow-open"
+      ? "open"
+      : shape === "arrow" ||
+          shape === "arrow-double" ||
+          shape === "arrow-elbow" ||
+          shape === "arrow-curve"
+        ? "arrow"
+        : "none";
+  return {
+    dash: "solid",
+    double: false,
+    fill: shape === "highlight-box" ? "soft" : "none",
+    startCap: shape === "arrow-double" ? "arrow" : "none",
+    endCap: arrowCap,
+    radius: 12,
+    ...(shape === "callout" ? { text: "标注文字" } : {}),
   };
 }
 
@@ -218,6 +306,18 @@ function normalizeId(value: unknown, used: Set<string>): string {
   return id;
 }
 
+/** 分组 id 只作为同组条目的键，不允许空值或任意长文本。 */
+function normalizeGroupId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const id = value.trim();
+  if (id.length === 0 || id.length > 120 || !/^[A-Za-z0-9_-]+$/.test(id)) {
+    return undefined;
+  }
+  return id;
+}
+
 function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStroke | null {
   const rawPoints = record.points;
   if (!Array.isArray(rawPoints) || rawPoints.length === 0) {
@@ -241,6 +341,7 @@ function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStr
       ? (record.tool as InkStrokeTool)
       : "pen";
   const size = finite(record.size);
+  const groupId = normalizeGroupId(record.groupId);
   return {
     id: normalizeId(record.id, used),
     type: "stroke",
@@ -248,6 +349,7 @@ function parseStroke(record: Record<string, unknown>, used: Set<string>): InkStr
     color: normalizeInkColor(record.color),
     size: clampNumber(size ?? 3, INK_LIMITS.minSize, INK_LIMITS.maxSize, 3),
     points,
+    ...(groupId ? { groupId } : {}),
   };
 }
 
@@ -255,6 +357,7 @@ function parseShape(record: Record<string, unknown>, used: Set<string>): InkShap
   if (typeof record.shape !== "string" || !SHAPE_KINDS.has(record.shape)) {
     return null;
   }
+  const shape = record.shape as InkShapeKind;
   const x1 = normalizeCoordinate(record.x1);
   const y1 = normalizeCoordinate(record.y1);
   const x2 = normalizeCoordinate(record.x2);
@@ -263,16 +366,44 @@ function parseShape(record: Record<string, unknown>, used: Set<string>): InkShap
     return null;
   }
   const size = finite(record.size);
+  const groupId = normalizeGroupId(record.groupId);
+  const defaults = defaultShapeStyle(shape);
+  const dash =
+    typeof record.dash === "string" && SHAPE_DASHES.has(record.dash)
+      ? (record.dash as InkShapeDash)
+      : defaults.dash;
+  const fill =
+    typeof record.fill === "string" && SHAPE_FILLS.has(record.fill)
+      ? (record.fill as InkShapeFill)
+      : defaults.fill;
+  const startCap =
+    typeof record.startCap === "string" && SHAPE_CAPS.has(record.startCap)
+      ? (record.startCap as InkShapeCap)
+      : defaults.startCap;
+  const endCap =
+    typeof record.endCap === "string" && SHAPE_CAPS.has(record.endCap)
+      ? (record.endCap as InkShapeCap)
+      : defaults.endCap;
+  const radius = finite(record.radius);
+  const text = typeof record.text === "string" ? record.text.slice(0, 500) : defaults.text;
   return {
     id: normalizeId(record.id, used),
     type: "shape",
-    shape: record.shape as InkShapeKind,
+    shape,
     color: normalizeInkColor(record.color),
     size: clampNumber(size ?? 2, INK_LIMITS.minSize, INK_LIMITS.maxSize, 2),
     x1,
     y1,
     x2,
     y2,
+    ...(groupId ? { groupId } : {}),
+    dash,
+    double: record.double === true,
+    fill,
+    startCap,
+    endCap,
+    radius: clampNumber(radius ?? defaults.radius, 0, 1000, defaults.radius),
+    ...(typeof text === "string" && text.length > 0 ? { text } : {}),
   };
 }
 
@@ -369,7 +500,7 @@ function serializeItem(item: InkItem): InkItem {
     ]);
     return { ...item, size: round(item.size, 1), points };
   }
-  return {
+  const next: InkShape = {
     ...item,
     size: round(item.size, 1),
     x1: round(item.x1, 1),
@@ -377,6 +508,13 @@ function serializeItem(item: InkItem): InkItem {
     x2: round(item.x2, 1),
     y2: round(item.y2, 1),
   };
+  if (typeof next.radius === "number") {
+    next.radius = round(next.radius, 1);
+  }
+  if (typeof next.text === "string") {
+    next.text = next.text.slice(0, 500);
+  }
+  return next;
 }
 
 /** 写入磁盘前压缩坐标精度，避免高频采样让 ink.json 迅速膨胀。 */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { inkArrowHeadPoints } from "./ink-render";
 import { inkSvgHeight, inkToSvg } from "./ink-svg";
+import { shapeCapPaint, shapePathData } from "./ink-shape";
 import type { InkItem, InkShape, InkStroke } from "./ink-model";
 
 function stroke(
@@ -32,10 +32,6 @@ function shape(
     x2,
     y2,
   };
-}
-
-function round(value: number): string {
-  return String(Math.round(value * 100) / 100);
 }
 
 const line = stroke("pen", "ink", 3, [
@@ -99,21 +95,18 @@ describe("inkToSvg", () => {
   });
 
   it("renders line, arrow, rect and ellipse shapes", () => {
-    const items: InkItem[] = [
-      shape("line", 2, 10, 10, 110, 10),
-      shape("arrow", 3, 10, 80, 110, 80),
-      shape("rect", 2, 20, 100, 120, 160),
-      shape("ellipse", 2, 150, 100, 250, 160),
-    ];
+    const line = shape("line", 2, 10, 10, 110, 10);
+    const arrow = { ...shape("arrow", 3, 10, 80, 110, 80), endCap: "arrow" as const };
+    const rect = shape("rect", 2, 20, 100, 120, 160);
+    const ellipse = shape("ellipse", 2, 150, 100, 250, 160);
+    const items: InkItem[] = [line, arrow, rect, ellipse];
     const svg = inkToSvg(items, { width: 400 });
-    expect(svg).toContain('<line x1="10" y1="10" x2="110" y2="10"/>');
-    expect(svg).toContain('<rect x="20" y="100" width="100" height="60"/>');
-    expect(svg).toContain('<ellipse cx="200" cy="130" rx="50" ry="30"/>');
-    const arrow = shape("arrow", 3, 10, 80, 110, 80);
-    const points = inkArrowHeadPoints(arrow)
-      .map((point) => round(point.x) + "," + round(point.y))
-      .join(" ");
-    expect(svg).toContain('<polygon points="' + points + '"');
+    expect(svg).toContain('<path d="' + shapePathData(line) + '"/>');
+    expect(svg).toContain('<path d="' + shapePathData(rect) + '"/>');
+    expect(svg).toContain('<path d="' + shapePathData(ellipse) + '"/>');
+    const cap = shapeCapPaint(arrow, "arrow", false);
+    expect(cap).not.toBeNull();
+    expect(svg).toContain('<path d="' + (cap?.data ?? "") + '" fill="#1f1f1f" stroke="none"');
     expect(svg).toContain('stroke-width="3"');
   });
 
