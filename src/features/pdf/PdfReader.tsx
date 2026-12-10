@@ -15,7 +15,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   Eraser,
   FileText,
@@ -233,6 +232,7 @@ function findShape(
   return null;
 }
 
+export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
 export function PdfReader({
   meta,
   pdfInfo,
@@ -1193,6 +1193,7 @@ export function PdfReader({
         if (exportOpen) {
           setExportOpen(false);
         } else if (editingShapeId) {
+        if (editingShapeId) {
           closeShapeTextEditor();
         } else if (shapeMenuOpen) {
           setShapeMenuOpen(false);
@@ -1201,11 +1202,14 @@ export function PdfReader({
         } else if (selectedShapeId) {
           setSelectedShapeId(null);
         } else if (settingsOpen) {
+        if (settingsOpen) {
           setSettingsOpen(false);
         } else if (noteEditor) {
           closeNoteEditor();
         } else if (selection) {
           setSelection(null);
+        } else if (exportOpen) {
+          setExportOpen(false);
         } else if (annotationFocus) {
           onAnnotationFocusChange(false);
         } else if (tool !== "select") {
@@ -1236,6 +1240,11 @@ export function PdfReader({
     shapePanelOpen,
     annotationFocus,
     onAnnotationFocusChange,
+    closeNoteEditor,
+    exportOpen,
+    noteEditor,
+    onAnnotationFocusChange,
+    selection,
     settingsOpen,
     store,
     tool,
@@ -1624,6 +1633,8 @@ export function PdfReader({
 
       <div
         ref={bodyRef}
+      <div className="sujian-pdf-body" ref={bodyRef}>
+      <div
         className="sujian-pdf-body"
         data-sidebar={sidebarMode}
         data-open={sidebarOpen ? "true" : "false"}
@@ -1706,6 +1717,14 @@ export function PdfReader({
             zoom={zoom}
           />
         ) : null}
+        {sidebarOpen ? (
+          <PdfLeaderLayer
+            containerRef={bodyRef}
+            entries={visibleEntries}
+            hoverId={hoverId}
+            zoom={zoom}
+          />
+        ) : null}
         {sidebarMode === "overlay" && sidebarOpen ? (
           <div
             className="sujian-pdf-drawer-scrim"
@@ -1714,6 +1733,17 @@ export function PdfReader({
           />
         ) : null}
 
+        <PdfSidebar
+          pages={store.pages}
+          activePage={activePage}
+          filter={filter}
+          onFilter={setFilter}
+          onLocate={handleLocate}
+          onDelete={handleDeleteEntry}
+          onToggleResolved={handleToggleResolved}
+          onOpenNote={handleSidebarNote}
+          onClose={onCloseSidebar}
+        />
       </div>
 
       <footer className="sujian-pdf-footer">

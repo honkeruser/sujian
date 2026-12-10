@@ -197,6 +197,7 @@ export function createInkShape(
   y2: number,
   style: Partial<InkShapeStyle> = {},
   groupId?: string,
+  style: Partial<InkShapeStyle> = {},
 ): InkShape {
   const merged: InkShapeStyle = { ...defaultShapeStyle(shape), ...style };
   return {

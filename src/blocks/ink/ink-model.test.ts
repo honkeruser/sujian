@@ -128,6 +128,73 @@ describe("ink grouping", () => {
       const [item] = parseInkDocument(raw(value));
       expect(item).not.toHaveProperty("groupId");
     }
+describe("ink shapes", () => {
+  it("stores and round-trips the optional shape style", () => {
+    const shape = createInkShape("callout", "red", 2.55, 10, 20, 110, 80, {
+      ...defaultShapeStyle("callout"),
+      dash: "dashed",
+      double: true,
+      fill: "hatch",
+      startCap: "dot",
+      endCap: "open",
+      radius: 18.34,
+      text: "  标注  ",
+    });
+    const document = serializeInkDocument([shape]);
+    const parsed = parseInkDocument(document);
+    expect(parsed[0]).toMatchObject({
+      type: "shape",
+      shape: "callout",
+      dash: "dashed",
+      double: true,
+      fill: "hatch",
+      startCap: "dot",
+      endCap: "open",
+      radius: 18.3,
+      text: "  标注  ",
+    });
+  });
+
+  it("skips unknown shape kinds and invalid styles", () => {
+    const items = parseInkDocument({
+      version: 1,
+      items: [
+        {
+          id: "sh-future",
+          type: "shape",
+          shape: "hexagon",
+          color: "ink",
+          size: 2,
+          x1: 0,
+          y1: 0,
+          x2: 10,
+          y2: 10,
+        },
+        {
+          id: "sh-rect",
+          type: "shape",
+          shape: "rect",
+          color: "ink",
+          size: 2,
+          x1: 0,
+          y1: 0,
+          x2: 10,
+          y2: 10,
+          dash: "wavy",
+          fill: "solid",
+          startCap: "square",
+          endCap: "triangle",
+        },
+      ],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      shape: "rect",
+      dash: "solid",
+      fill: "none",
+      startCap: "none",
+      endCap: "none",
+    });
   });
 });
 
