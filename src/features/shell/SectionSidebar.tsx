@@ -46,6 +46,7 @@ interface SectionSidebarProps {
   onExpand: () => void;
   onPreviewOpen: () => void;
   onPreviewClose: () => void;
+  onSectionSelect?: () => void;
 }
 
 export function SectionSidebar({
@@ -55,6 +56,7 @@ export function SectionSidebar({
   onExpand,
   onPreviewOpen,
   onPreviewClose,
+  onSectionSelect,
 }: SectionSidebarProps) {
   const notebooks = useTreeStore((state) => state.notebooks);
   const status = useTreeStore((state) => state.status);
@@ -234,7 +236,10 @@ export function SectionSidebar({
                   type="button"
                   aria-current={active ? "true" : undefined}
                   title={item.name}
-                  onClick={() => selectSection(item.relPath)}
+                  onClick={() => {
+                    selectSection(item.relPath);
+                    onSectionSelect?.();
+                  }}
                   onDoubleClick={() =>
                     setDialog({ mode: "rename", section: item })
                   }
@@ -367,7 +372,10 @@ export function SectionSidebar({
                   title={item.name}
                   aria-label={item.name}
                   aria-current={active ? "true" : undefined}
-                  onClick={() => selectSection(item.relPath)}
+                  onClick={() => {
+                    selectSection(item.relPath);
+                    onSectionSelect?.();
+                  }}
                   className={cn(
                     "group relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal/40",
                     active ? "bg-selected" : "hover:bg-subtle",
