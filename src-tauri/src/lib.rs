@@ -80,6 +80,7 @@ pub fn run() {
             commands::pdf_annotations_load,
             commands::pdf_annotations_save,
             commands::pdf_summary_export,
+            commands::pdf_export,
             commands::app_settings_get,
             commands::app_settings_update,
             commands::app_info,

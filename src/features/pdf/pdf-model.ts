@@ -9,6 +9,7 @@ import {
 export type PdfTool = "select" | "pen" | "highlighter" | "eraser" | "arrow" | "note";
 export type PdfMarkupKind = "highlight" | "underline" | "strike";
 export type PdfMarkupColor = "yellow" | "green" | "blue" | "pink";
+export type PdfSidebarFilter = "all" | "ink" | "markup" | "note";
 
 export interface PdfRect {
   x: number;

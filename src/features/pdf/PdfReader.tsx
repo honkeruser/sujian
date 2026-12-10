@@ -13,7 +13,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   Eraser,
   FileText,
@@ -44,6 +43,7 @@ import {
   buildMarkdownSummary,
   countAnnotations,
   pageAnnotations,
+  sidebarEntries,
   PDF_MARKUP_COLORS,
   PDF_MARKUP_FILL,
   PDF_MARKUP_STROKE,
@@ -53,12 +53,29 @@ import {
   type PdfMarkupKind,
   type PdfNote,
   type PdfSidebarEntry,
+  type PdfSidebarFilter,
   type PdfTool,
 } from "./pdf-model";
 import { isEncryptedError, pdfjsLib, PDF_ASSET_URLS, sha256Hex } from "./pdf-runtime";
-import { noteNumbers as numberNotes, pageLabel } from "./pdf-ink";
+import { pageLabel } from "./pdf-ink";
 import { PdfPage, type PdfNoteDraft, type PdfSelectionPayload } from "./PdfPage";
-import { PdfSidebar, type PdfSidebarFilter } from "./PdfSidebar";
+import { PdfSidebar } from "./PdfSidebar";
+import { PdfLeaderLayer } from "./PdfLeaderLayer";
+import { PdfExportDialog } from "./PdfExportDialog";
+import {
+  annotationNumbers,
+  exportTextEntries,
+  filterSidebarEntries,
+  sidebarStats,
+} from "./pdf-annotation-view";
+import {
+  buildPdfExport,
+  bytesToBase64,
+  exportFileName,
+  PdfExportError,
+  type PdfExportMode,
+  type PdfExportRange,
+} from "../export/pdf-export";
 import { usePdfAnnotations } from "./usePdfAnnotations";
 
 interface PdfReaderProps {
@@ -181,6 +198,8 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [sizeLevel, setSizeLevel] = useState(1);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 1180);
   const [filter, setFilter] = useState<PdfSidebarFilter>("all");
+  const [showPure, setShowPure] = useState(false);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState(1);
   const [selection, setSelection] = useState<PdfSelectionPayload | null>(null);
   const [noteEditor, setNoteEditor] = useState<NoteEditorState | null>(null);
@@ -188,11 +207,15 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [flash, setFlash] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportMode, setExportMode] = useState<PdfExportMode>("combined");
+  const [exportRange, setExportRange] = useState<PdfExportRange>("all");
+  const [exportMargin, setExportMargin] = useState(true);
+  const [exportSummaryPage, setExportSummaryPage] = useState(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const frameRef = useRef(0);
-  const exportRef = useRef<HTMLDivElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
 
@@ -645,16 +668,40 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     [store],
   );
 
-  const flatNotes = useMemo(() => {
-    const notes: PdfNote[] = [];
-    for (const page of Object.values(store.pages)) {
-      notes.push(...page.notes);
-    }
-    return notes;
-  }, [store.pages]);
-  const noteNumberMap = useMemo(() => numberNotes(flatNotes), [flatNotes]);
+  const allEntries = useMemo(() => sidebarEntries(store.pages), [store.pages]);
+  const numberedEntries = useMemo(
+    () => filterSidebarEntries(allEntries, "all", showPure),
+    [allEntries, showPure],
+  );
+  const entryNumbers = useMemo(
+    () => annotationNumbers(numberedEntries),
+    [numberedEntries],
+  );
+  const visibleEntries = useMemo(
+    () => filterSidebarEntries(allEntries, filter, showPure),
+    [allEntries, filter, showPure],
+  );
+  const stats = useMemo(() => sidebarStats(allEntries), [allEntries]);
+  const exportEntries = useMemo(() => exportTextEntries(store.pages), [store.pages]);
   const counts = useMemo(() => countAnnotations(store.pages), [store.pages]);
   const totalAnnotations = counts.ink + counts.markup + counts.notes;
+
+  const handleBadgeClick = useCallback(
+    (id: string) => {
+      const entry =
+        visibleEntries.find((item) => item.id === id) ??
+        numberedEntries.find((item) => item.id === id);
+      if (!entry) {
+        return;
+      }
+      flashEntry(entry.id);
+      const card = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-pdf-card]"),
+      ).find((element) => element.dataset.pdfCard === id);
+      card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    },
+    [flashEntry, numberedEntries, visibleEntries],
+  );
 
   const markdown = useMemo(
     () => buildMarkdownSummary(meta.title, pdfInfo.sourceName, numPages, store.pages),
@@ -695,18 +742,64 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     }
   }, [markdown]);
 
-  useEffect(() => {
-    if (!exportOpen) {
+  const handleExportPdf = useCallback(async () => {
+    if (exporting) {
       return;
     }
-    const handler = (event: PointerEvent) => {
-      if (!exportRef.current?.contains(event.target as Node)) {
-        setExportOpen(false);
+    if (exportMode === "notes" && exportEntries.length === 0) {
+      notifySuccess(t("pdf.exportEmptyText"));
+      return;
+    }
+    setExporting(true);
+    try {
+      const buffer = await storage.pdfRead(meta.relPath);
+      const result = await buildPdfExport({
+        sourceBytes: new Uint8Array(buffer),
+        pages: store.pages,
+        pageCount: numPages,
+        activePage,
+        title: meta.title,
+        sourceName: pdfInfo.sourceName,
+        mode: exportMode,
+        range: exportRange,
+        margin: exportMargin,
+        summary: exportSummaryPage,
+      });
+      const selected = await save({
+        defaultPath: exportFileName(meta.title, exportMode),
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      });
+      if (!selected) {
+        return;
       }
-    };
-    window.addEventListener("pointerdown", handler);
-    return () => window.removeEventListener("pointerdown", handler);
-  }, [exportOpen]);
+      await storage.pdfExport(meta.relPath, selected, bytesToBase64(result));
+      notifySuccess(t("pdf.exportedPdf"), selected);
+      setExportOpen(false);
+    } catch (error: unknown) {
+      if (error instanceof PdfExportError && error.code === "empty") {
+        notifySuccess(t("pdf.exportEmptyText"));
+      } else if (error instanceof PdfExportError && error.code === "encrypted") {
+        notifyError(t("pdf.exportEncrypted"), error);
+      } else {
+        notifyError(t("pdf.exportPdfFailed"), error);
+      }
+    } finally {
+      setExporting(false);
+    }
+  }, [
+    activePage,
+    exportEntries.length,
+    exportMargin,
+    exportMode,
+    exportRange,
+    exportSummaryPage,
+    exporting,
+    meta.relPath,
+    meta.title,
+    numPages,
+    pdfInfo.sourceName,
+    store.pages,
+  ]);
 
   useEffect(() => {
     if (tool !== "select") {
@@ -744,12 +837,12 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
         return;
       }
       if (event.key === "Escape") {
-        if (noteEditor) {
+        if (exportOpen) {
+          setExportOpen(false);
+        } else if (noteEditor) {
           closeNoteEditor();
         } else if (selection) {
           setSelection(null);
-        } else if (exportOpen) {
-          setExportOpen(false);
         } else if (tool !== "select") {
           setTool("select");
         }
@@ -814,29 +907,15 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
         </div>
         <div className="sujian-pdf-header-actions">
           {exporting ? <Loader2 size={15} className="sujian-pdf-spin" /> : null}
-          <div className="sujian-pdf-menu-anchor" ref={exportRef}>
-            <button
-              type="button"
-              className={"sujian-pdf-tool" + (exportOpen ? " is-active" : "")}
-              title={t("pdf.export")}
-              onClick={() => setExportOpen((value) => !value)}
-            >
-              <Download size={16} />
-              <span>{t("pdf.export")}</span>
-            </button>
-            {exportOpen ? (
-              <div className="sujian-pdf-menu">
-                <button type="button" onClick={() => void exportSummary()}>
-                  <Download size={14} />
-                  {t("pdf.exportMarkdown")}
-                </button>
-                <button type="button" onClick={() => void copySummary()}>
-                  <Copy size={14} />
-                  {t("pdf.copyMarkdown")}
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            className={"sujian-pdf-tool" + (exportOpen ? " is-active" : "")}
+            title={t("pdf.export")}
+            onClick={() => setExportOpen(true)}
+          >
+            <Download size={16} />
+            <span>{t("pdf.export")}</span>
+          </button>
         </div>
       </header>
 
@@ -979,7 +1058,7 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
         </button>
       </div>
 
-      <div className="sujian-pdf-body">
+      <div className="sujian-pdf-body" ref={bodyRef}>
         <div
           ref={scrollRef}
           className="sujian-pdf-scroll"
@@ -1007,7 +1086,9 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                   highlighterPx={highlighterPx}
                   eraserPx={eraserPx}
                   annotations={annotation}
-                  noteNumbers={noteNumberMap}
+                  annotationNumbers={entryNumbers}
+                  showAnnotationNumbers={sidebarOpen}
+                  hoverId={hoverId}
                   scrollRoot={scrollEl}
                   flashId={flash}
                   onSize={onPageSize}
@@ -1015,6 +1096,8 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                   onItemsChange={handleItemsChange}
                   onNoteDraft={handleNoteDraft}
                   onNoteOpen={handleNoteOpen}
+                  onHover={setHoverId}
+                  onBadgeClick={handleBadgeClick}
                 />
               );
             })}
@@ -1023,15 +1106,29 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
 
         {sidebarOpen ? (
           <PdfSidebar
-            pages={store.pages}
+            entries={visibleEntries}
+            numbers={entryNumbers}
+            stats={stats}
             activePage={activePage}
             filter={filter}
+            showPure={showPure}
+            hoverId={hoverId}
             onFilter={setFilter}
+            onTogglePure={setShowPure}
+            onHover={setHoverId}
             onLocate={handleLocate}
             onDelete={handleDeleteEntry}
             onToggleResolved={handleToggleResolved}
             onOpenNote={handleSidebarNote}
             onClose={() => setSidebarOpen(false)}
+          />
+        ) : null}
+        {sidebarOpen ? (
+          <PdfLeaderLayer
+            containerRef={bodyRef}
+            entries={visibleEntries}
+            hoverId={hoverId}
+            zoom={zoom}
           />
         ) : null}
       </div>
@@ -1049,6 +1146,29 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           )}
         </span>
       </footer>
+
+      {exportOpen ? (
+        <PdfExportDialog
+          mode={exportMode}
+          range={exportRange}
+          margin={exportMargin}
+          summary={exportSummaryPage}
+          pageCount={numPages}
+          activePage={activePage}
+          pages={store.pages}
+          entries={exportEntries}
+          fileName={exportFileName(meta.title, exportMode)}
+          exporting={exporting}
+          onMode={setExportMode}
+          onRange={setExportRange}
+          onMargin={setExportMargin}
+          onSummary={setExportSummaryPage}
+          onCancel={() => setExportOpen(false)}
+          onConfirm={() => void handleExportPdf()}
+          onExportMarkdown={() => void exportSummary()}
+          onCopyMarkdown={() => void copySummary()}
+        />
+      ) : null}
 
       {selection && !noteEditor ? (
         <div

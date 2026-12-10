@@ -734,3 +734,22 @@ pub async fn pdf_summary_export(
     }
     result
 }
+
+#[tauri::command]
+pub async fn pdf_export(
+    state: State<'_, AppState>,
+    rel_path: String,
+    dest_path: String,
+    data_base64: String,
+) -> Result<String, StorageError> {
+    let storage = acquire(&state)?;
+    let result = run_blocking(move || {
+        export::export_pdf(&storage, &rel_path, &dest_path, &data_base64)
+    })
+    .await;
+    match &result {
+        Ok(path) => log::info!("PDF exported to {path}"),
+        Err(err) => log::warn!("PDF export failed: {err}"),
+    }
+    result
+}

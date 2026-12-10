@@ -11,7 +11,9 @@ use super::Storage;
 
 const MAX_SVG_BYTES: usize = 10 * 1024 * 1024;
 const MAX_PNG_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PDF_BYTES: usize = 512 * 1024 * 1024;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+const PDF_SIGNATURE: &[u8] = b"%PDF-";
 
 fn export_dir(raw: &str) -> Result<PathBuf, StorageError> {
     let path = Path::new(raw.trim());
@@ -116,6 +118,19 @@ fn output_file(raw: &str, extension: &str) -> Result<PathBuf, StorageError> {
     Ok(target)
 }
 
+fn same_file(target: &Path, candidate: &Path) -> bool {
+    if target == candidate {
+        return true;
+    }
+    let Ok(target) = std::fs::canonicalize(target) else {
+        return false;
+    };
+    let Ok(candidate) = std::fs::canonicalize(candidate) else {
+        return false;
+    };
+    target == candidate
+}
+
 /// Writes a rendered HTML document to the file chosen by the user.
 pub fn export_html(
     storage: &Storage,
@@ -159,6 +174,57 @@ pub fn export_png(
         .with_path(dest_path));
     }
     let target = output_file(dest_path, "png")?;
+    atomic::write_atomic(&target, &bytes)?;
+    Ok(winpath::display_path(&target))
+}
+
+/// Writes an annotated PDF copy to the path chosen by the user.
+pub fn export_pdf(
+    storage: &Storage,
+    rel_path: &str,
+    dest_path: &str,
+    data_base64: &str,
+) -> Result<String, StorageError> {
+    let content = fs_repo::read_page(storage, rel_path)?;
+    let page_file = storage.resolve(rel_path)?;
+    let source_pdf = content
+        .pdf
+        .as_ref()
+        .map(|info| storage.resolve(&format!(".sujian/{}", info.asset)))
+        .transpose()?;
+    let bytes = BASE64.decode(data_base64.trim()).map_err(|_| {
+        StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "PDF payload is not valid base64",
+        )
+        .with_path(dest_path)
+    })?;
+    if bytes.len() > MAX_PDF_BYTES {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            format!("PDF payload exceeds {} bytes", MAX_PDF_BYTES),
+        )
+        .with_path(dest_path));
+    }
+    if !bytes.starts_with(PDF_SIGNATURE) {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "PDF payload has an invalid header",
+        )
+        .with_path(dest_path));
+    }
+    let target = output_file(dest_path, "pdf")?;
+    if same_file(&target, &page_file)
+        || source_pdf
+            .as_ref()
+            .is_some_and(|source| same_file(&target, source))
+    {
+        return Err(StorageError::new(
+            super::error::ErrorCode::ExportFailed,
+            "refusing to overwrite the source PDF",
+        )
+        .with_path(winpath::display_path(&target)));
+    }
     atomic::write_atomic(&target, &bytes)?;
     Ok(winpath::display_path(&target))
 }
@@ -237,7 +303,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{export_page, export_png};
+    use super::{export_page, export_pdf, export_png};
     use crate::storage::fs_repo::{create_notebook, create_page, create_section, save_page};
     use crate::storage::Storage;
 
@@ -316,5 +382,72 @@ mod tests {
         assert_eq!(std::fs::read(temp.path().join("手写页.png")).expect("read"), png);
         assert!(export_png(&storage, &page.rel_path, target.to_str().expect("utf8"), "not base64").is_err());
         assert!(export_png(&storage, &page.rel_path, target.to_str().expect("utf8"), "aGVsbG8=").is_err());
+    }
+
+    #[test]
+    fn exports_pdf_to_chosen_path() {
+        use base64::Engine;
+
+        let (temp, storage) = workspace();
+        let notebook = create_notebook(&storage, "工作").expect("notebook");
+        let section = create_section(&storage, &notebook.rel_path, "项目").expect("section");
+        let page = create_page(&storage, &section.rel_path, Some("合同")).expect("page");
+        save_page(&storage, &page.rel_path, "正文").expect("save");
+
+        let mut pdf = b"%PDF-1.7\n".to_vec();
+        pdf.extend_from_slice(b"annotated");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&pdf);
+        let target = temp.path().join("合同");
+        let written = export_pdf(
+            &storage,
+            &page.rel_path,
+            target.to_str().expect("utf8"),
+            &encoded,
+        )
+        .expect("export pdf");
+
+        assert!(written.ends_with("合同.pdf"));
+        assert_eq!(std::fs::read(temp.path().join("合同.pdf")).expect("read"), pdf);
+        assert!(export_pdf(&storage, &page.rel_path, target.to_str().expect("utf8"), "not base64").is_err());
+        assert!(export_pdf(&storage, &page.rel_path, target.to_str().expect("utf8"), "aGVsbG8=").is_err());
+    }
+
+    #[test]
+    fn rejects_overwriting_the_imported_pdf_asset() {
+        use base64::Engine;
+
+        let (temp, storage) = workspace();
+        let notebook = create_notebook(&storage, "工作").expect("notebook");
+        let section = create_section(&storage, &notebook.rel_path, "项目").expect("section");
+        let page = create_page(&storage, &section.rel_path, Some("合同")).expect("page");
+        let source_rel = format!(".sujian/assets/{}/source.pdf", page.id);
+        let source_path = storage.resolve(&source_rel).expect("source path");
+        std::fs::create_dir_all(source_path.parent().expect("parent")).expect("asset dir");
+        let original = b"%PDF-1.7\noriginal".to_vec();
+        std::fs::write(&source_path, &original).expect("source bytes");
+
+        let frontmatter = format!(
+            "---\nid: {}\ntitle: 合同\ncreated: {}\nupdated: {}\ntags: []\nsujianPdf:\n  asset: assets/{}/source.pdf\n  sha256: original\n  sourceName: 合同.pdf\n  importedAt: {}\n---\n",
+            page.id, page.created, page.updated, page.id, page.created
+        );
+        std::fs::write(
+            storage.resolve(&page.rel_path).expect("page path"),
+            frontmatter,
+        )
+        .expect("page frontmatter");
+
+        let mut annotated = b"%PDF-1.7\nannotated".to_vec();
+        annotated.extend_from_slice(b"replacement");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&annotated);
+        let error = export_pdf(
+            &storage,
+            &page.rel_path,
+            source_path.to_str().expect("utf8"),
+            &encoded,
+        )
+        .expect_err("must refuse overwriting the source PDF");
+        assert!(error.to_string().contains("source PDF"));
+        assert_eq!(std::fs::read(&source_path).expect("read source"), original);
+        let _ = temp;
     }
 }
