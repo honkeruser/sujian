@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -26,6 +27,7 @@ import {
   PenLine,
   Plus,
   Redo2,
+  SlidersHorizontal,
   StickyNote,
   Undo2,
   X,
@@ -37,9 +39,25 @@ import { notifyError, notifySuccess } from "../../stores/toast-store";
 import {
   INK_COLORS,
   createInkId,
+  isInkShape,
   type InkColor,
   type InkItem,
+  type InkShape,
+  type InkShapeCap,
+  type InkShapeDash,
+  type InkShapeFill,
+  type InkShapeStyle,
 } from "../../blocks/ink/ink-model";
+import { isOpenShapeKind, supportsShapeDouble } from "../../blocks/ink/ink-shape";
+import { inkSizeFromScreen } from "./pdf-ink";
+import {
+  PDF_SHAPE_GROUPS,
+  PDF_SHAPE_PRESET_MAP,
+  PDF_SHAPE_PRESETS,
+  POPULAR_SHAPE_IDS,
+  presetShapeStyle,
+} from "./pdf-shape-catalog";
+import { PdfShapeIcon } from "./PdfShapeIcon";
 import {
   buildMarkdownSummary,
   countAnnotations,
@@ -95,7 +113,7 @@ const TOOLS: { id: PdfTool; label: string; shortcut: string; icon: typeof PenLin
   { id: "pen", label: t("pdf.tool.pen"), shortcut: "P", icon: PenLine },
   { id: "highlighter", label: t("pdf.tool.highlighter"), shortcut: "H", icon: Highlighter },
   { id: "eraser", label: t("pdf.tool.eraser"), shortcut: "E", icon: Eraser },
-  { id: "arrow", label: t("pdf.tool.arrow"), shortcut: "A", icon: ArrowUpRight },
+  { id: "shape", label: t("pdf.tool.shape"), shortcut: "A", icon: ArrowUpRight },
   { id: "note", label: t("pdf.tool.note"), shortcut: "N", icon: StickyNote },
 ];
 
@@ -104,7 +122,7 @@ const TOOL_HINTS: Record<PdfTool, string> = {
   pen: t("pdf.hintPen"),
   highlighter: t("pdf.hintHighlighter"),
   eraser: t("pdf.hintEraser"),
-  arrow: t("pdf.hintArrow"),
+  shape: t("pdf.hintShape"),
   note: t("pdf.hintNote"),
 };
 
@@ -165,6 +183,21 @@ function withPage(
   return next;
 }
 
+function findShape(
+  pages: PdfAnnotationPages,
+  id: string,
+): { page: number; shape: InkShape } | null {
+  for (const [key, page] of Object.entries(pages)) {
+    const shape = page.items.find(
+      (item): item is InkShape => item.id === id && isInkShape(item),
+    );
+    if (shape) {
+      return { page: Number(key), shape };
+    }
+  }
+  return null;
+}
+
 export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
@@ -177,6 +210,15 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const [zoom, setZoom] = useState(1);
   const [fitWidth, setFitWidth] = useState(true);
   const [tool, setTool] = useState<PdfTool>("select");
+  const [shapePresetId, setShapePresetId] = useState("arrow");
+  const [shapeStyle, setShapeStyle] = useState<InkShapeStyle>(() =>
+    presetShapeStyle(PDF_SHAPE_PRESET_MAP.get("arrow") ?? { id: "arrow", kind: "arrow", label: "实心箭头", group: "arrows", icon: "arrow" }),
+  );
+  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  const [shapePanelOpen, setShapePanelOpen] = useState(false);
+  const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
+  const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
+  const [shapeText, setShapeText] = useState("");
   const [color, setColor] = useState<InkColor>("red");
   const [sizeLevel, setSizeLevel] = useState(1);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 1180);
@@ -193,12 +235,57 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
   const flashTimerRef = useRef<number | null>(null);
   const frameRef = useRef(0);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const shapeMenuRef = useRef<HTMLDivElement | null>(null);
+  const shapeInputRef = useRef<HTMLInputElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
 
   const penPx = PEN_SIZES[sizeLevel] ?? 2.6;
   const highlighterPx = HIGHLIGHTER_SIZES[sizeLevel] ?? 16;
   const eraserPx = ERASER_SIZES[sizeLevel] ?? 14;
+  const shapePreset =
+    PDF_SHAPE_PRESET_MAP.get(shapePresetId) ??
+    PDF_SHAPE_PRESET_MAP.get("arrow") ?? {
+      id: "arrow",
+      kind: "arrow" as const,
+      label: "实心箭头",
+      group: "arrows",
+      icon: "arrow",
+    };
+  const selectedShape = useMemo(
+    () => (selectedShapeId ? findShape(store.pages, selectedShapeId)?.shape ?? null : null),
+    [selectedShapeId, store.pages],
+  );
+  /** 选中形状时面板跟随形状类型，绘制工具仍使用当前预设。 */
+  const shapeKind = selectedShape?.shape ?? shapePreset.kind;
+  const panelPreset = useMemo(() => {
+    if (!selectedShape) {
+      return shapePreset;
+    }
+    return (
+      PDF_SHAPE_PRESETS.find(
+        (preset) =>
+          preset.kind === selectedShape.shape &&
+          (preset.dash ?? "solid") === (selectedShape.dash ?? "solid"),
+      ) ??
+      PDF_SHAPE_PRESETS.find((preset) => preset.kind === selectedShape.shape) ??
+      shapePreset
+    );
+  }, [selectedShape, shapePreset]);
+  const panelStyle = useMemo<InkShapeStyle>(() => {
+    if (!selectedShape) {
+      return shapeStyle;
+    }
+    return {
+      dash: selectedShape.dash ?? "solid",
+      double: selectedShape.double ?? false,
+      fill: selectedShape.fill ?? "none",
+      startCap: selectedShape.startCap ?? "none",
+      endCap: selectedShape.endCap ?? "none",
+      radius: selectedShape.radius ?? 12,
+      text: selectedShape.text,
+    };
+  }, [selectedShape, shapeStyle]);
 
   const flushRef = useRef(store.flush);
   flushRef.current = store.flush;
@@ -306,6 +393,26 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     return widest;
   }, [pageSizes]);
 
+  const activeColor = selectedShape?.color ?? color;
+  const activeSizeLevel = useMemo(() => {
+    if (!selectedShape) {
+      return sizeLevel;
+    }
+    const location = findShape(store.pages, selectedShape.id);
+    const width = (location ? pageSizes[location.page]?.width : undefined) ?? maxBaseWidth;
+    const target = (selectedShape.size / 1000) * width * zoom;
+    let best = 0;
+    let bestDistance = Infinity;
+    PEN_SIZES.forEach((px, level) => {
+      const distance = Math.abs(px - target);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = level;
+      }
+    });
+    return best;
+  }, [maxBaseWidth, pageSizes, selectedShape, sizeLevel, store.pages, zoom]);
+
   const applyFit = useCallback(() => {
     if (!scrollEl) {
       return;
@@ -409,6 +516,118 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     },
     [store],
   );
+
+  const updateSelectedShape = useCallback(
+    (patch: Partial<InkShape>) => {
+      if (!selectedShapeId) {
+        return;
+      }
+      const location = findShape(store.pages, selectedShapeId);
+      if (!location) {
+        return;
+      }
+      store.commit(
+        withPage(store.pages, location.page, (current) => ({
+          ...current,
+          items: current.items.map((item) =>
+            item.id === selectedShapeId && isInkShape(item)
+              ? { ...item, ...patch }
+              : item,
+          ),
+        })),
+      );
+    },
+    [selectedShapeId, store],
+  );
+
+  const applyShapeStyle = useCallback(
+    (patch: Partial<InkShapeStyle>) => {
+      setShapeStyle((current) => ({ ...current, ...patch }));
+      updateSelectedShape(patch);
+    },
+    [updateSelectedShape],
+  );
+
+  const handleColorChange = useCallback(
+    (nextColor: InkColor) => {
+      setColor(nextColor);
+      updateSelectedShape({ color: nextColor });
+    },
+    [updateSelectedShape],
+  );
+
+  const handleSizeLevel = useCallback(
+    (level: number) => {
+      setSizeLevel(level);
+      if (!selectedShapeId) {
+        return;
+      }
+      const location = findShape(store.pages, selectedShapeId);
+      if (!location) {
+        return;
+      }
+      const width = pageSizes[location.page]?.width ?? maxBaseWidth;
+      updateSelectedShape({
+        size: inkSizeFromScreen(PEN_SIZES[level] ?? 2.6, zoom, width),
+      });
+    },
+    [maxBaseWidth, pageSizes, selectedShapeId, store.pages, updateSelectedShape, zoom],
+  );
+
+  const selectShapePreset = useCallback((id: string) => {
+    const preset = PDF_SHAPE_PRESET_MAP.get(id);
+    if (!preset) {
+      return;
+    }
+    setShapePresetId(id);
+    setShapeStyle(presetShapeStyle(preset));
+    setTool("shape");
+    setShapeMenuOpen(false);
+    setSelectedShapeId(null);
+  }, []);
+
+  const handleSelectShape = useCallback(
+    (id: string | null) => {
+      setSelectedShapeId(id);
+    },
+    [],
+  );
+
+  const openShapeTextEditor = useCallback(
+    (id: string, fallbackText?: string) => {
+      const location = findShape(store.pages, id);
+      setSelectedShapeId(id);
+      setEditingShapeId(id);
+      setShapeText(location?.shape.text ?? fallbackText ?? "标注文字");
+    },
+    [store.pages],
+  );
+
+  const closeShapeTextEditor = useCallback(() => {
+    setEditingShapeId(null);
+    setShapeText("");
+  }, []);
+
+  const saveShapeText = useCallback(() => {
+    if (!editingShapeId) {
+      return;
+    }
+    const location = findShape(store.pages, editingShapeId);
+    const text = shapeText.slice(0, 500) || "标注文字";
+    if (location) {
+      store.commit(
+        withPage(store.pages, location.page, (current) => ({
+          ...current,
+          items: current.items.map((item) =>
+            item.id === editingShapeId && isInkShape(item)
+              ? { ...item, text }
+              : item,
+          ),
+        })),
+      );
+    }
+    closeShapeTextEditor();
+  }, [closeShapeTextEditor, editingShapeId, shapeText, store]);
 
   const handleSelection = useCallback((payload: PdfSelectionPayload | null) => {
     setSelection(payload);
@@ -712,7 +931,33 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     if (tool !== "select") {
       setSelection(null);
     }
+    if (tool !== "shape") {
+      setSelectedShapeId(null);
+      setShapePanelOpen(false);
+      setShapeMenuOpen(false);
+    }
   }, [tool]);
+
+  useEffect(() => {
+    if (!editingShapeId) {
+      return;
+    }
+    shapeInputRef.current?.focus();
+    shapeInputRef.current?.select();
+  }, [editingShapeId]);
+
+  useEffect(() => {
+    if (!shapeMenuOpen) {
+      return;
+    }
+    const handler = (event: PointerEvent) => {
+      if (!shapeMenuRef.current?.contains(event.target as Node)) {
+        setShapeMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", handler);
+    return () => window.removeEventListener("pointerdown", handler);
+  }, [shapeMenuOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -744,7 +989,15 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
         return;
       }
       if (event.key === "Escape") {
-        if (noteEditor) {
+        if (editingShapeId) {
+          closeShapeTextEditor();
+        } else if (shapeMenuOpen) {
+          setShapeMenuOpen(false);
+        } else if (shapePanelOpen) {
+          setShapePanelOpen(false);
+        } else if (selectedShapeId) {
+          setSelectedShapeId(null);
+        } else if (noteEditor) {
           closeNoteEditor();
         } else if (selection) {
           setSelection(null);
@@ -763,7 +1016,19 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeNoteEditor, exportOpen, noteEditor, selection, store, tool]);
+  }, [
+    closeNoteEditor,
+    closeShapeTextEditor,
+    editingShapeId,
+    exportOpen,
+    noteEditor,
+    selection,
+    selectedShapeId,
+    shapeMenuOpen,
+    shapePanelOpen,
+    store,
+    tool,
+  ]);
 
   const saveLabel =
     store.status === "saving"
@@ -881,32 +1146,91 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
               </button>
             );
           })}
+          {tool === "shape" ? (
+            <div className="sujian-pdf-menu-anchor" ref={shapeMenuRef}>
+              <button
+                type="button"
+                className="sujian-pdf-tool sujian-pdf-shape-trigger"
+                title={t("pdf.shapeLibrary")}
+                aria-expanded={shapeMenuOpen}
+                onClick={() => setShapeMenuOpen((value) => !value)}
+              >
+                <PdfShapeIcon id={shapePreset.icon} width={18} height={14} />
+                <span>{shapePreset.label}</span>
+                <ChevronDown size={11} />
+              </button>
+              {shapeMenuOpen ? (
+                <div className="sujian-pdf-menu sujian-pdf-shape-menu">
+                  <div className="sujian-pdf-shape-menu-grid">
+                    {POPULAR_SHAPE_IDS.map((id) => {
+                      const preset = PDF_SHAPE_PRESET_MAP.get(id);
+                      if (!preset) {
+                        return null;
+                      }
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={"sujian-pdf-shape-option" + (shapePresetId === preset.id ? " is-active" : "")}
+                          onClick={() => selectShapePreset(preset.id)}
+                        >
+                          <PdfShapeIcon id={preset.icon} width={24} height={18} />
+                          <span>{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    className="sujian-pdf-shape-more"
+                    onClick={() => {
+                      setShapeMenuOpen(false);
+                      setShapePanelOpen(true);
+                    }}
+                  >
+                    {t("pdf.shapeAll")}
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {tool === "shape" ? (
+            <button
+              type="button"
+              className={"sujian-pdf-tool" + (shapePanelOpen ? " is-active" : "")}
+              title={t("pdf.shapeStyle")}
+              onClick={() => setShapePanelOpen((value) => !value)}
+            >
+              <SlidersHorizontal size={15} />
+            </button>
+          ) : null}
         </div>
 
-        {(tool === "pen" || tool === "highlighter" || tool === "arrow") ? (
+        {(tool === "pen" || tool === "highlighter" || tool === "shape") ? (
           <div className="sujian-pdf-toolgroup colors">
             {INK_COLORS.map((ink) => (
               <button
                 key={ink.id}
                 type="button"
-                className={"sujian-pdf-swatch" + (color === ink.id ? " is-active" : "")}
+                className={"sujian-pdf-swatch" + (activeColor === ink.id ? " is-active" : "")}
                 title={ink.id}
                 style={{ background: "var(" + ink.cssVar + ")" }}
-                onClick={() => setColor(ink.id)}
+                onClick={() => handleColorChange(ink.id)}
               />
             ))}
           </div>
         ) : null}
 
-        {tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "arrow" ? (
+        {tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "shape" ? (
           <div className="sujian-pdf-toolgroup sizes" title={t("pdf.size")}>
             {[0, 1, 2].map((level) => (
               <button
                 key={level}
                 type="button"
-                className={"sujian-pdf-size-dot" + (sizeLevel === level ? " is-active" : "")}
+                className={"sujian-pdf-size-dot" + (activeSizeLevel === level ? " is-active" : "")}
                 title={["细", "中", "粗"][level]}
-                onClick={() => setSizeLevel(level)}
+                onClick={() => handleSizeLevel(level)}
               >
                 <span style={{ width: 4 + level * 3, height: 4 + level * 3 }} />
               </button>
@@ -1002,6 +1326,8 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                   pageNumber={pageNumber}
                   zoom={zoom}
                   tool={tool}
+                  shapeKind={shapePreset.kind}
+                  shapeStyle={shapeStyle}
                   color={color}
                   penPx={penPx}
                   highlighterPx={highlighterPx}
@@ -1010,11 +1336,14 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
                   noteNumbers={noteNumberMap}
                   scrollRoot={scrollEl}
                   flashId={flash}
+                  selectedId={selectedShapeId}
                   onSize={onPageSize}
                   onSelection={handleSelection}
                   onItemsChange={handleItemsChange}
                   onNoteDraft={handleNoteDraft}
                   onNoteOpen={handleNoteOpen}
+                  onSelect={handleSelectShape}
+                  onEditShapeText={openShapeTextEditor}
                 />
               );
             })}
@@ -1049,6 +1378,251 @@ export function PdfReader({ meta, pdfInfo, registerFlush }: PdfReaderProps) {
           )}
         </span>
       </footer>
+
+      {shapePanelOpen ? (
+        <div
+          className="sujian-pdf-shape-panel"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>
+            <span>{t("pdf.shapeStyle")}</span>
+            <button
+              type="button"
+              className="sujian-pdf-icon-button"
+              title={t("common.cancel")}
+              onClick={() => setShapePanelOpen(false)}
+            >
+              <X size={14} />
+            </button>
+          </header>
+          <div className="sujian-pdf-shape-preview">
+            <PdfShapeIcon id={panelPreset.icon} width={34} height={24} />
+            <span>{panelPreset.label}</span>
+          </div>
+          <div className="sujian-pdf-shape-catalog">
+            {PDF_SHAPE_GROUPS.map((group) => (
+              <section key={group.id} className="sujian-pdf-shape-catalog-group">
+                <span>{group.label}</span>
+                <div className="sujian-pdf-shape-catalog-grid">
+                  {group.items.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={
+                        "sujian-pdf-shape-card" +
+                        (shapePresetId === preset.id ? " is-active" : "")
+                      }
+                      title={preset.label}
+                      onClick={() => selectShapePreset(preset.id)}
+                    >
+                      <PdfShapeIcon id={preset.icon} width={26} height={20} />
+                      <span>{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+          <section>
+            <span>{t("pdf.shapeColor")}</span>
+            <div className="sujian-pdf-shape-swatches">
+              {INK_COLORS.map((ink) => (
+                <button
+                  key={ink.id}
+                  type="button"
+                  className={"sujian-pdf-swatch" + (activeColor === ink.id ? " is-active" : "")}
+                  title={ink.id}
+                  style={{ background: "var(" + ink.cssVar + ")" }}
+                  onClick={() => handleColorChange(ink.id)}
+                />
+              ))}
+            </div>
+          </section>
+          <section>
+            <span>{t("pdf.shapeStroke")}</span>
+            <div className="sujian-pdf-shape-options">
+              {[0, 1, 2].map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={"sujian-pdf-shape-choice" + (activeSizeLevel === level ? " is-active" : "")}
+                  onClick={() => handleSizeLevel(level)}
+                >
+                  <span
+                    className="sujian-pdf-shape-stroke-dot"
+                    style={{ width: 4 + level * 3, height: 4 + level * 3 }}
+                  />
+                  {["细", "中", "粗"][level]}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section>
+            <span>{t("pdf.shapeDash")}</span>
+            <div className="sujian-pdf-shape-options">
+              {([
+                ["solid", t("pdf.shapeSolid")],
+                ["dashed", t("pdf.shapeDashed")],
+                ["dotted", t("pdf.shapeDotted")],
+              ] as [InkShapeDash, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={"sujian-pdf-shape-choice" + (panelStyle.dash === id ? " is-active" : "")}
+                  onClick={() => applyShapeStyle({ dash: id })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+          {supportsShapeDouble(shapeKind) ? (
+            <section>
+              <span>{t("pdf.shapeDouble")}</span>
+              <label className="sujian-pdf-shape-toggle">
+                <input
+                  type="checkbox"
+                  checked={panelStyle.double}
+                  onChange={(event) => applyShapeStyle({ double: event.currentTarget.checked })}
+                />
+                {t("pdf.shapeDoubleHint")}
+              </label>
+            </section>
+          ) : null}
+          {!isOpenShapeKind(shapeKind) ? (
+            <section>
+              <span>{t("pdf.shapeFill")}</span>
+              <div className="sujian-pdf-shape-options">
+                {([
+                  ["none", t("pdf.shapeFillNone")],
+                  ["soft", t("pdf.shapeFillSoft")],
+                  ["hatch", t("pdf.shapeFillHatch")],
+                ] as [InkShapeFill, string][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={"sujian-pdf-shape-choice" + (panelStyle.fill === id ? " is-active" : "")}
+                    disabled={shapeKind === "highlight-box"}
+                    onClick={() => applyShapeStyle({ fill: id })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {isOpenShapeKind(shapeKind) ? (
+            <>
+              <section>
+                <span>{t("pdf.shapeStartCap")}</span>
+                <div className="sujian-pdf-shape-options">
+                  {([
+                    ["none", t("pdf.shapeCapNone")],
+                    ["arrow", t("pdf.shapeCapArrow")],
+                    ["open", t("pdf.shapeCapOpen")],
+                    ["dot", t("pdf.shapeCapDot")],
+                  ] as [InkShapeCap, string][]).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={"sujian-pdf-shape-choice" + (panelStyle.startCap === id ? " is-active" : "")}
+                      onClick={() => applyShapeStyle({ startCap: id })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <span>{t("pdf.shapeEndCap")}</span>
+                <div className="sujian-pdf-shape-options">
+                  {([
+                    ["none", t("pdf.shapeCapNone")],
+                    ["arrow", t("pdf.shapeCapArrow")],
+                    ["open", t("pdf.shapeCapOpen")],
+                    ["dot", t("pdf.shapeCapDot")],
+                  ] as [InkShapeCap, string][]).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={"sujian-pdf-shape-choice" + (panelStyle.endCap === id ? " is-active" : "")}
+                      onClick={() => applyShapeStyle({ endCap: id })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
+          ) : null}
+          {shapeKind === "round-rect" ? (
+            <section>
+              <span>{t("pdf.shapeRadius")}</span>
+              <input
+                type="range"
+                min={0}
+                max={80}
+                value={panelStyle.radius}
+                onChange={(event) => applyShapeStyle({ radius: Number(event.currentTarget.value) })}
+              />
+            </section>
+          ) : null}
+          {shapeKind === "callout" ? (
+            <section>
+              <span>{t("pdf.shapeText")}</span>
+              <input
+                type="text"
+                value={panelStyle.text ?? ""}
+                placeholder={t("pdf.shapeTextPlaceholder")}
+                onChange={(event) => applyShapeStyle({ text: event.currentTarget.value })}
+              />
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {editingShapeId ? (
+        <div
+          className="sujian-pdf-shape-dialog"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header>
+            <span>{t("pdf.shapeText")}</span>
+            <button
+              type="button"
+              className="sujian-pdf-icon-button"
+              onClick={closeShapeTextEditor}
+            >
+              <X size={14} />
+            </button>
+          </header>
+          <input
+            ref={shapeInputRef}
+            type="text"
+            value={shapeText}
+            placeholder={t("pdf.shapeTextPlaceholder")}
+            onChange={(event) => setShapeText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                saveShapeText();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                closeShapeTextEditor();
+              }
+            }}
+          />
+          <footer>
+            <button type="button" className="sujian-pdf-secondary" onClick={closeShapeTextEditor}>
+              {t("common.cancel")}
+            </button>
+            <button type="button" className="sujian-pdf-primary" onClick={saveShapeText}>
+              <Check size={14} />
+              {t("pdf.shapeTextSave")}
+            </button>
+          </footer>
+        </div>
+      ) : null}
 
       {selection && !noteEditor ? (
         <div
