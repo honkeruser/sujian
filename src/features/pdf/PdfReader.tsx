@@ -1192,6 +1192,7 @@ export function PdfReader({
       if (event.key === "Escape") {
         if (exportOpen) {
           setExportOpen(false);
+        } else if (editingShapeId) {
         if (editingShapeId) {
           closeShapeTextEditor();
         } else if (shapeMenuOpen) {
@@ -1200,6 +1201,7 @@ export function PdfReader({
           setShapePanelOpen(false);
         } else if (selectedShapeId) {
           setSelectedShapeId(null);
+        } else if (settingsOpen) {
         if (settingsOpen) {
           setSettingsOpen(false);
         } else if (noteEditor) {
@@ -1237,6 +1239,7 @@ export function PdfReader({
     shapeMenuOpen,
     shapePanelOpen,
     annotationFocus,
+    onAnnotationFocusChange,
     closeNoteEditor,
     exportOpen,
     noteEditor,
@@ -1628,6 +1631,8 @@ export function PdfReader({
         </div>
       </div>
 
+      <div
+        ref={bodyRef}
       <div className="sujian-pdf-body" ref={bodyRef}>
       <div
         className="sujian-pdf-body"
@@ -1701,7 +1706,15 @@ export function PdfReader({
             onDelete={handleDeleteEntry}
             onToggleResolved={handleToggleResolved}
             onOpenNote={handleSidebarNote}
-            onClose={() => setSidebarOpen(false)}
+            onClose={onCloseSidebar}
+          />
+        ) : null}
+        {sidebarOpen ? (
+          <PdfLeaderLayer
+            containerRef={bodyRef}
+            entries={visibleEntries}
+            hoverId={hoverId}
+            zoom={zoom}
           />
         ) : null}
         {sidebarOpen ? (
@@ -1768,6 +1781,7 @@ export function PdfReader({
           onExportMarkdown={() => void exportSummary()}
           onCopyMarkdown={() => void copySummary()}
         />
+      ) : null}
       {shapePanelOpen ? (
         <div
           className="sujian-pdf-shape-panel"

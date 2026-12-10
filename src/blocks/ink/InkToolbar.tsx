@@ -803,6 +803,161 @@ export function InkToolbar(props: InkToolbarProps) {
             <span>{t("editor.ink.done")}</span>
           </button>
           <span className="sujian-ink-divider" />
+          <ToolButton
+            label={t("editor.ink.move")}
+            active={props.tool === "move"}
+            onClick={() => props.onTool("move")}
+          >
+            <Move size={17} aria-hidden="true" />
+          </ToolButton>
+          <div className="sujian-ink-menu-wrap">
+            <ToolButton
+              label={penLabel(props.penKind)}
+              active={penActive}
+              onClick={() => {
+                props.onTool(props.penKind);
+                setMenu(menu === "pen" ? null : "pen");
+              }}
+            >
+              {penIcon(props.penKind)}
+              <ChevronDown size={10} className="sujian-ink-chevron" aria-hidden="true" />
+            </ToolButton>
+            {menu === "pen" ? (
+              <div
+                className={
+                  "sujian-ink-menu" +
+                  (menuUp ? " is-up" : "") +
+                  (menuRight ? " is-right" : "")
+                }
+              >
+                <MenuItem
+                  label={t("editor.ink.pen")}
+                  active={props.penKind === "pen"}
+                  onClick={() => {
+                    props.onPenKind("pen");
+                    props.onTool("pen");
+                    setMenu(null);
+                  }}
+                >
+                  <Pen size={16} aria-hidden="true" />
+                </MenuItem>
+                <MenuItem
+                  label={t("editor.ink.ballpoint")}
+                  active={props.penKind === "ballpoint"}
+                  onClick={() => {
+                    props.onPenKind("ballpoint");
+                    props.onTool("ballpoint");
+                    setMenu(null);
+                  }}
+                >
+                  <PenLine size={16} aria-hidden="true" />
+                </MenuItem>
+                <MenuItem
+                  label={t("editor.ink.pencil")}
+                  active={props.penKind === "pencil"}
+                  onClick={() => {
+                    props.onPenKind("pencil");
+                    props.onTool("pencil");
+                    setMenu(null);
+                  }}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </MenuItem>
+              </div>
+            ) : null}
+          </div>
+          <ToolButton
+            label={t("editor.ink.highlighter")}
+            active={props.tool === "highlighter"}
+            onClick={() => props.onTool("highlighter")}
+          >
+            <Highlighter size={17} aria-hidden="true" />
+          </ToolButton>
+          <ToolButton
+            label={t("editor.ink.eraser")}
+            active={props.tool === "eraser"}
+            onClick={() => props.onTool("eraser")}
+          >
+            <Eraser size={17} aria-hidden="true" />
+          </ToolButton>
+          <ToolButton
+            label={t("editor.ink.lasso")}
+            active={props.tool === "lasso"}
+            onClick={() => props.onTool("lasso")}
+          >
+            <Lasso size={17} aria-hidden="true" />
+          </ToolButton>
+          <div className="sujian-ink-menu-wrap">
+            <ToolButton
+              label={t("editor.ink.shapes")}
+              active={props.tool === "shape"}
+              onClick={() => {
+                props.onTool("shape");
+                setMenu(menu === "shape" ? null : "shape");
+              }}
+            >
+              <Shapes size={17} aria-hidden="true" />
+              <ChevronDown size={10} className="sujian-ink-chevron" aria-hidden="true" />
+            </ToolButton>
+            {menu === "shape" ? (
+              <div
+                className={
+                  "sujian-ink-menu" +
+                  (menuUp ? " is-up" : "") +
+                  (menuRight ? " is-right" : "")
+                }
+              >
+                {(["line", "arrow", "rect", "ellipse"] as const).map((kind) => (
+                  <MenuItem
+                    key={kind}
+                    label={shapeLabel(kind)}
+                    active={props.shapeKind === kind}
+                    onClick={() => {
+                      props.onShapeKind(kind);
+                      props.onTool("shape");
+                      setMenu(null);
+                    }}
+                  >
+                    {shapeIcon(kind)}
+                  </MenuItem>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <span className="sujian-ink-divider" />
+          <ToolButton
+            label={t("editor.ink.undo")}
+            disabled={!props.canUndo}
+            onClick={props.onUndo}
+          >
+            <Undo2 size={17} aria-hidden="true" />
+          </ToolButton>
+          <ToolButton
+            label={t("editor.ink.redo")}
+            disabled={!props.canRedo}
+            onClick={props.onRedo}
+          >
+            <Redo2 size={17} aria-hidden="true" />
+          </ToolButton>
+          <ToolButton
+            label={confirmClear ? t("editor.ink.clearConfirm") : t("editor.ink.clear")}
+            danger={confirmClear}
+            onClick={() => {
+              if (confirmClear) {
+                props.onClear();
+                setConfirmClear(false);
+              } else {
+                setConfirmClear(true);
+              }
+            }}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </ToolButton>
+          >
+            <MousePointer2 size={15} aria-hidden="true" />
+            <span>{t("editor.ink.done")}</span>
+          </button>
+          <span className="sujian-ink-divider" />
           <div className="sujian-ink-menu-wrap">
             <ToolButton
               label={penLabel(props.penKind)}
