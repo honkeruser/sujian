@@ -704,7 +704,7 @@ export const zhCN = {
   "settings.aboutLoadFailed": "读取应用信息失败",
   "settings.aboutCheckUpdate": "检查更新",
   "settings.aboutUpdateDisabled": "自动更新尚未启用",
-  "settings.aboutUpdateNote": "1.2.0 暂不接入更新服务器，升级请手动下载安装包覆盖安装；工作区数据会保留。",
+  "settings.aboutUpdateNote": "1.3.0 暂不接入更新服务器，升级请手动下载安装包覆盖安装；工作区数据会保留。",
   "settings.title": "设置",
   "settings.subtitle": "只影响界面，不改动笔记内容。",
   "settings.appearance": "外观",

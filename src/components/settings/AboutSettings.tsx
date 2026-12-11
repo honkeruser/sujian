@@ -67,7 +67,7 @@ export function AboutSettings() {
             {info?.name ?? t("app.name")}
           </span>
           <span className="font-mono text-[11px] text-tertiary">
-            v{info?.version ?? "1.2.0"}
+            v{info?.version ?? "1.3.0"}
           </span>
         </div>
         <p className="mt-1.5 text-[11px] leading-5 text-secondary">
