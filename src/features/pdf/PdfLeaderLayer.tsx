@@ -114,58 +114,79 @@ export function PdfLeaderLayer({
           ),
           viewportBottom,
         );
-        const endX = cardRect.left - containerRect.left - 2;
+        // End exactly on the left edge of the sidebar number so the leader
+        // visually plugs into the ring instead of stopping outside the card.
+        const endX = cardRect.left - containerRect.left;
         const endY = cardRect.top + cardRect.height / 2 - containerRect.top;
         const dx = endX - startX;
         if (dx < 4) {
           continue;
         }
-        const control = Math.max(4, dx * 0.38);
+        const control = Math.max(18, dx * 0.42);
         const active = hoverId === entry.id;
         const color = leaderColor(entry);
+        const dimmed = hoverId !== null && !active;
+        const curve =
+          "M " +
+          startX +
+          " " +
+          startY +
+          " C " +
+          (startX + control) +
+          " " +
+          startY +
+          ", " +
+          (endX - control) +
+          " " +
+          endY +
+          ", " +
+          endX +
+          " " +
+          endY;
+        if (active) {
+          const glow = svgNode("path", {
+            d: curve,
+            fill: "none",
+            stroke: color,
+            "stroke-width": 6,
+            "stroke-linecap": "round",
+            opacity: 0.12,
+          });
+          glow.style.stroke = color;
+          svg.append(glow);
+        }
         const path = svgNode("path", {
-          d:
-            "M " +
-            startX +
-            " " +
-            startY +
-            " C " +
-            (startX + control) +
-            " " +
-            startY +
-            ", " +
-            (endX - control) +
-            " " +
-            endY +
-            ", " +
-            endX +
-            " " +
-            endY,
+          d: curve,
           fill: "none",
           stroke: color,
-          "stroke-width": active ? 1.6 : 1,
+          "stroke-width": active ? 1.9 : 1.15,
           "stroke-linecap": "round",
-          "stroke-dasharray": active ? "none" : "3 3",
-          opacity: active ? 0.92 : 0.42,
+          opacity: active ? 0.96 : dimmed ? 0.22 : 0.56,
         });
         path.style.stroke = color;
-        const startDot = svgNode("circle", {
-          cx: startX,
-          cy: startY,
-          r: active ? 2.6 : 2,
-          fill: color,
-          opacity: active ? 1 : 0.6,
-        });
-        startDot.style.fill = color;
+        svg.append(path);
+        if (!anchor.hasAttribute("data-pdf-badge")) {
+          const startDot = svgNode("circle", {
+            cx: startX,
+            cy: startY,
+            r: 2,
+            fill: color,
+            opacity: 0.8,
+          });
+          startDot.style.fill = color;
+          svg.append(startDot);
+        }
         const endDot = svgNode("circle", {
           cx: endX,
           cy: endY,
-          r: active ? 2.4 : 1.8,
+          r: active ? 3 : 2.3,
           fill: color,
-          opacity: active ? 1 : 0.55,
+          stroke: "var(--surface)",
+          "stroke-width": 1.1,
         });
         endDot.style.fill = color;
-        svg.append(path, startDot, endDot);
+        endDot.style.stroke = "var(--surface)";
+        svg.append(endDot);
       }
     };
 
