@@ -59,7 +59,7 @@ Uninstalling removes program files but leaves your workspace folder and its `.md
 
 ## First run
 
-1. Choose **New workspace** or **Open folder**.
+1. Choose **New workspace** or **Open folder**. A newly initialized empty workspace gets one notebook, one section and one blank page named "未命名", and opens that page directly; all three can be renamed or deleted, and workspaces that already have content are left untouched.
 2. Sujian creates a hidden `.sujian` folder for the index, history, trash, logs and assets.
 3. Switch notebooks at the top left. The left column lists sections, the center holds the page list and editor, and the right pane shows the outline, properties and history.
 4. To read a PDF, choose **Import PDF** from the page list's add menu. To handwrite, open any page and click **Handwriting** at the top right.
