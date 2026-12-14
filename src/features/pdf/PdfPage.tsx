@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -132,6 +133,15 @@ interface DragState {
 
 const EMPTY_DIMENSIONS = { width: 595, height: 842 };
 const MAX_DPR = 2;
+/** 批注层是透明覆盖层，1.5 倍已经足够清晰，能省下约一半显存。 */
+const MAX_INK_DPR = 1.5;
+
+function releaseCanvas(canvas: HTMLCanvasElement | null): void {
+  if (canvas && (canvas.width !== 0 || canvas.height !== 0)) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
 
 function dimensionsFor(zoom: number) {
   return {
@@ -175,7 +185,7 @@ function markupStyle(markup: PdfMarkup, rect: PdfRect): CSSProperties {
   };
 }
 
-export function PdfPage({
+function PdfPageComponent({
   pdf,
   pageNumber,
   zoom,
@@ -220,6 +230,7 @@ export function PdfPage({
     null,
   );
   const [shouldRender, setShouldRender] = useState(false);
+  const [inView, setInView] = useState(false);
   const [renderError, setRenderError] = useState(false);
   const [suppressedId, setSuppressedId] = useState<string | null>(null);
 
@@ -250,11 +261,12 @@ export function PdfPage({
 
   useEffect(() => {
     const element = pageBoxRef.current;
-    if (!element || shouldRender) {
+    if (!element) {
       return;
     }
     if (typeof IntersectionObserver === "undefined") {
       setShouldRender(true);
+      setInView(true);
       return;
     }
     if (!scrollRoot) {
@@ -262,16 +274,17 @@ export function PdfPage({
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        setInView(visible);
+        if (visible) {
           setShouldRender(true);
-          observer.disconnect();
         }
       },
       { root: scrollRoot, rootMargin: "1200px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scrollRoot, shouldRender]);
+  }, [scrollRoot]);
 
   const display = baseSize
     ? { width: baseSize.width * zoom, height: baseSize.height * zoom }
@@ -285,6 +298,14 @@ export function PdfPage({
       originY: 0,
     }),
     [display.width, display.height],
+  );
+
+  const inkGeometry = useMemo<InkCanvasGeometry>(
+    () => ({
+      ...geometry,
+      dpr: Math.min(MAX_INK_DPR, geometry.dpr),
+    }),
+    [geometry],
   );
 
   const penItems = useMemo(
@@ -402,14 +423,44 @@ export function PdfPage({
     if (!penCanvas || !highlighterCanvas) {
       return;
     }
-    renderInkLayer(penCanvas, toPixelItems(penItems, display.width, display.height), geometry, "pen");
-    renderInkLayer(
-      highlighterCanvas,
-      toPixelItems(highlighterItems, display.width, display.height),
-      geometry,
-      "highlighter",
-    );
-  }, [penItems, highlighterItems, display.width, display.height, geometry]);
+    // 空页面或离屏页面不分配整页画布。没有笔迹的页面只保留 PDF 主画布，
+    // 批注层保持 0×0，滚回可视区时再按需重建。
+    if (!inView || penItems.length === 0) {
+      releaseCanvas(penCanvas);
+    } else {
+      renderInkLayer(
+        penCanvas,
+        toPixelItems(penItems, display.width, display.height),
+        inkGeometry,
+        "pen",
+      );
+    }
+    if (!inView || highlighterItems.length === 0) {
+      releaseCanvas(highlighterCanvas);
+    } else {
+      renderInkLayer(
+        highlighterCanvas,
+        toPixelItems(highlighterItems, display.width, display.height),
+        inkGeometry,
+        "highlighter",
+      );
+    }
+  }, [
+    penItems,
+    highlighterItems,
+    display.width,
+    display.height,
+    inView,
+    inkGeometry,
+  ]);
+
+  useEffect(() => {
+    if (inView) {
+      return;
+    }
+    releaseCanvas(liveCanvasRef.current);
+    releaseCanvas(selectionCanvasRef.current);
+  }, [inView]);
 
   const renderLive = useCallback(() => {
     const canvas = liveCanvasRef.current;
@@ -417,6 +468,10 @@ export function PdfPage({
       return;
     }
     const item = liveItemRef.current;
+    if (!inView || !item) {
+      releaseCanvas(canvas);
+      return;
+    }
     canvas.style.mixBlendMode =
       item && isInkStroke(item) && item.tool === "highlighter"
         ? inkBlendMode()
@@ -426,19 +481,25 @@ export function PdfPage({
     }
     renderLiveLayer(
       canvas,
-      item ? toPixelItem(item, display.width, display.height) : null,
-      geometry,
+      toPixelItem(item, display.width, display.height),
+      inkGeometry,
     );
-  }, [display.width, display.height, geometry]);
+  }, [display.width, display.height, inView, inkGeometry]);
 
   useEffect(() => {
-    renderSelectionLayer(selectionCanvasRef.current, {
-      ...geometry,
-      item: selectedShape && !suppressedId
-        ? (toPixelItem(selectedShape, display.width, display.height) as InkShape)
-        : null,
+    const canvas = selectionCanvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    if (!inView || !selectedShape || suppressedId) {
+      releaseCanvas(canvas);
+      return;
+    }
+    renderSelectionLayer(canvas, {
+      ...inkGeometry,
+      item: toPixelItem(selectedShape, display.width, display.height) as InkShape,
     });
-  }, [display.width, display.height, geometry, selectedShape, suppressedId]);
+  }, [display.width, display.height, inView, inkGeometry, selectedShape, suppressedId]);
 
   const finishDrag = useCallback(
     (event: ReactPointerEvent<Element>) => {
@@ -482,7 +543,9 @@ export function PdfPage({
       if (!live) {
         return;
       }
-      if (drag.mode === "draw") {
+      // 笔迹与形状共用这条提交路径；早先只判断 "draw"，导致钢笔/荧光笔
+      // 画完后不落墨。
+      if (drag.mode === "draw" || drag.mode === "stroke") {
         setSuppressedId(null);
         if (isInkShape(live)) {
           const box = shapeBox(live);
@@ -1208,4 +1271,10 @@ export function PdfPage({
     </div>
   );
 }
+
+/**
+ * 页面组件接收的 props 在 `PdfReader` 里已做稳定化处理，浅比较即可避免
+ * 任一页尺寸变化导致整本书重渲染。
+ */
+export const PdfPage = memo(PdfPageComponent);
 

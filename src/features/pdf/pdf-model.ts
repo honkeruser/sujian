@@ -92,8 +92,23 @@ export const PDF_MARKUP_PEN: Record<PdfMarkupColor, string> = {
 
 export const PDF_NOTE_COLOR = "var(--ink-color-orange)";
 
+const EMPTY_PAGE_ITEMS = Object.freeze([]) as unknown as InkItem[];
+const EMPTY_PAGE_MARKUPS = Object.freeze([]) as unknown as PdfMarkup[];
+const EMPTY_PAGE_NOTES = Object.freeze([]) as unknown as PdfNote[];
+
+/**
+ * 所有没有批注的页面共用同一个空对象。页面列表每次渲染都会调用
+ * `pageAnnotations`，如果这里返回新对象，会让每页的 memo 失效并触发
+ * 全量重渲染。
+ */
+export const EMPTY_PAGE: PdfPageAnnotations = Object.freeze({
+  items: EMPTY_PAGE_ITEMS,
+  markups: EMPTY_PAGE_MARKUPS,
+  notes: EMPTY_PAGE_NOTES,
+});
+
 export function emptyPage(): PdfPageAnnotations {
-  return { items: [], markups: [], notes: [] };
+  return EMPTY_PAGE;
 }
 
 export function pageAnnotations(

@@ -1,6 +1,8 @@
 import {
+  memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -137,6 +139,8 @@ interface NoteEditorState {
 const DEFAULT_PAGE_WIDTH = 595;
 const DEFAULT_PAGE_HEIGHT = 842;
 const PAGE_GAP = 28;
+/** 视口上下各多留几页，滚动时不会刚露头就白页。 */
+const PAGE_WINDOW = 2;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.1;
@@ -238,6 +242,31 @@ function findShape(
   return null;
 }
 
+interface PdfPagePlaceholderProps {
+  pageNumber: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * 离屏页只保留占位，撑住滚动高度并维持页面锚点，不分配任何画布。
+ */
+const PdfPagePlaceholder = memo(function PdfPagePlaceholder({
+  pageNumber,
+  width,
+  height,
+}: PdfPagePlaceholderProps) {
+  return (
+    <div
+      id={"sujian-pdf-page-" + pageNumber}
+      className="sujian-pdf-page is-placeholder"
+      data-page={pageNumber}
+      aria-hidden="true"
+      style={{ width: width + "px", height: height + "px" }}
+    />
+  );
+});
+
 export function PdfReader({
   meta,
   pdfInfo,
@@ -267,6 +296,7 @@ export function PdfReader({
   const [loadNonce, setLoadNonce] = useState(0);
   const [shaMismatch, setShaMismatch] = useState(false);
   const [pageSizes, setPageSizes] = useState<Record<number, { width: number; height: number }>>({});
+  const [layoutReady, setLayoutReady] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fitMode, setFitMode] = useState<FitMode>("width");
   const [fitNonce, setFitNonce] = useState(0);
@@ -303,6 +333,8 @@ export function PdfReader({
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const frameRef = useRef(0);
+  const sizeFrameRef = useRef(0);
+  const pendingSizesRef = useRef<Record<number, { width: number; height: number }>>({});
   const exportRef = useRef<HTMLDivElement | null>(null);
   const shapeMenuRef = useRef<HTMLDivElement | null>(null);
   const shapeInputRef = useRef<HTMLInputElement | null>(null);
@@ -311,6 +343,9 @@ export function PdfReader({
   const store = usePdfAnnotations(meta.relPath, pdfInfo.sha256);
   const activePageRef = useRef(activePage);
   activePageRef.current = activePage;
+  /** `store` 每次渲染都是新对象，这里用 ref 让事件回调保持稳定。 */
+  const pagesRef = useRef(store.pages);
+  pagesRef.current = store.pages;
 
   const penPx = PEN_SIZES[sizeLevel] ?? 2.6;
   const highlighterPx = HIGHLIGHTER_SIZES[sizeLevel] ?? 16;
@@ -324,10 +359,11 @@ export function PdfReader({
       group: "arrows",
       icon: "arrow",
     };
-  const selectedShape = useMemo(
-    () => (selectedShapeId ? findShape(store.pages, selectedShapeId)?.shape ?? null : null),
+  const selectedShapeLocation = useMemo(
+    () => (selectedShapeId ? findShape(store.pages, selectedShapeId) : null),
     [selectedShapeId, store.pages],
   );
+  const selectedShape = selectedShapeLocation?.shape ?? null;
   /** 选中形状时面板跟随形状类型，绘制工具仍使用当前预设。 */
   const shapeKind = selectedShape?.shape ?? shapePreset.kind;
   const panelPreset = useMemo(() => {
@@ -414,6 +450,7 @@ export function PdfReader({
     let cancelled = false;
     let task: ReturnType<typeof pdfjsLib.getDocument> | null = null;
     setLoading(true);
+    setLayoutReady(false);
     setLoadError(null);
     setPdfDoc(null);
     setNumPages(0);
@@ -448,6 +485,18 @@ export function PdfReader({
         const document = await task.promise;
         if (cancelled) {
           void document.destroy();
+          return;
+        }
+        try {
+          const first = await document.getPage(1);
+          if (!cancelled) {
+            const viewport = first.getViewport({ scale: 1 });
+            setPageSizes({ 1: { width: viewport.width, height: viewport.height } });
+          }
+        } catch {
+          // 首页元数据拿不到时退回默认纸张尺寸，交给页面自身回报。
+        }
+        if (cancelled) {
           return;
         }
         setPdfDoc(document);
@@ -492,12 +541,33 @@ export function PdfReader({
   }, []);
 
   const onPageSize = useCallback((page: number, width: number, height: number) => {
-    setPageSizes((current) => {
-      const existing = current[page];
-      if (existing && existing.width === width && existing.height === height) {
-        return current;
-      }
-      return { ...current, [page]: { width, height } };
+    const pending = pendingSizesRef.current;
+    const existing = pending[page];
+    if (existing && existing.width === width && existing.height === height) {
+      return;
+    }
+    pending[page] = { width, height };
+    if (sizeFrameRef.current !== 0) {
+      return;
+    }
+    // 一次加载会连续回报几十甚至几百页尺寸，合并到一帧里只触发一次重渲染。
+    sizeFrameRef.current = requestAnimationFrame(() => {
+      sizeFrameRef.current = 0;
+      const updates = pendingSizesRef.current;
+      pendingSizesRef.current = {};
+      setPageSizes((current) => {
+        let next: Record<number, { width: number; height: number }> | null = null;
+        for (const [key, size] of Object.entries(updates)) {
+          const page = Number(key);
+          const previous = current[page];
+          if (previous && previous.width === size.width && previous.height === size.height) {
+            continue;
+          }
+          next ??= { ...current };
+          next[page] = size;
+        }
+        return next ?? current;
+      });
     });
   }, []);
 
@@ -530,14 +600,15 @@ export function PdfReader({
   }, [maxBaseWidth, pageSizes, selectedShape, sizeLevel, store.pages, zoom]);
 
   const applyFit = useCallback(() => {
-    if (!scrollEl || fitMode === "custom") {
+    const scroller = scrollEl ?? scrollRef.current;
+    if (!scroller || fitMode === "custom") {
       return;
     }
-    const width = scrollEl.clientWidth;
+    const width = scroller.clientWidth;
     if (width <= 0) {
       return;
     }
-    const pages = scrollEl.querySelector<HTMLElement>(".sujian-pdf-pages");
+    const pages = scroller.querySelector<HTMLElement>(".sujian-pdf-pages");
     const styles = pages ? getComputedStyle(pages) : null;
     const padX = styles
       ? (Number.parseFloat(styles.paddingLeft) || 0) +
@@ -548,7 +619,7 @@ export function PdfReader({
         (Number.parseFloat(styles.paddingBottom) || 0)
       : 0;
     const availableWidth = Math.max(120, width - padX);
-    const availableHeight = Math.max(120, scrollEl.clientHeight - padY);
+    const availableHeight = Math.max(120, scroller.clientHeight - padY);
     const currentPage = pageSizes[activePage] ?? pageSizes[1];
     const pageWidth =
       fitMode === "page"
@@ -564,6 +635,18 @@ export function PdfReader({
       Math.abs(current - clamped) < 0.001 ? current : clamped,
     );
   }, [activePage, fitMode, maxBaseWidth, pageSizes, scrollEl]);
+
+  /**
+   * 首帧先量好容器宽度并算好适宽比例，再挂载页面。否则页面会先按
+   * zoom=1 分配一遍画布，紧接着 fit 放大又分配一遍，直接翻倍开销。
+   */
+  useLayoutEffect(() => {
+    if (loading || !pdfDoc || layoutReady) {
+      return;
+    }
+    applyFit();
+    setLayoutReady(true);
+  }, [applyFit, layoutReady, loading, pdfDoc]);
 
   useEffect(() => {
     applyFit();
@@ -604,9 +687,14 @@ export function PdfReader({
   const goToPage = useCallback(
     (page: number, smooth = true) => {
       const target = clamp(page, 1, Math.max(1, numPages));
+      const distance = Math.abs(target - activePageRef.current);
       setActivePage(target);
       const element = document.getElementById("sujian-pdf-page-" + target);
-      element?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+      // 跨越大半本书的平滑滚动会沿途逐页挂载再卸载，直接在目标位置落点更稳。
+      element?.scrollIntoView({
+        block: "start",
+        behavior: smooth && distance <= 3 ? "smooth" : "auto",
+      });
     },
     [numPages],
   );
@@ -624,9 +712,12 @@ export function PdfReader({
       const y = element.scrollTop + 140;
       let top = 8;
       let current = 1;
+      // 窗口外的页面还没回报真实尺寸，这里必须和占位高度用同一套兜底，
+      // 否则混合纸张尺寸的文档会算出错误的当前页。
+      const fallbackHeight = pageSizes[1]?.height ?? DEFAULT_PAGE_HEIGHT;
       for (let page = 1; page <= numPages; page += 1) {
         const size = pageSizes[page];
-        const height = (size?.height ?? DEFAULT_PAGE_HEIGHT) * zoom;
+        const height = (size?.height ?? fallbackHeight) * zoom;
         if (y < top + height) {
           current = page;
           break;
@@ -642,6 +733,9 @@ export function PdfReader({
     return () => {
       if (frameRef.current !== 0) {
         cancelAnimationFrame(frameRef.current);
+      }
+      if (sizeFrameRef.current !== 0) {
+        cancelAnimationFrame(sizeFrameRef.current);
       }
     };
   }, []);
@@ -667,9 +761,9 @@ export function PdfReader({
 
   const handleItemsChange = useCallback(
     (page: number, items: InkItem[]) => {
-      store.commit(withPage(store.pages, page, (current) => ({ ...current, items })));
+      store.commit(withPage(pagesRef.current, page, (current) => ({ ...current, items })));
     },
-    [store],
+    [store.commit],
   );
 
   const updateSelectedShape = useCallback(
@@ -1112,6 +1206,8 @@ export function PdfReader({
   );
 
   const allEntries = useMemo(() => sidebarEntries(store.pages), [store.pages]);
+  const windowStart = Math.max(1, activePage - PAGE_WINDOW);
+  const windowEnd = Math.min(numPages, activePage + PAGE_WINDOW);
   const numberedEntries = useMemo(
     () => filterSidebarEntries(allEntries, "all", showPure),
     [allEntries, showPure],
@@ -1897,43 +1993,58 @@ export function PdfReader({
             </div>
           ) : null}
           <div className="sujian-pdf-pages">
-            {Array.from({ length: numPages }, (_, index) => {
-              const pageNumber = index + 1;
-              const annotation = pageAnnotations(store.pages, pageNumber);
-              return (
-                <PdfPage
-                  key={loadNonce + "-" + pageNumber}
-                  pdf={pdfDoc}
-                  pageNumber={pageNumber}
-                  zoom={zoom}
-                  tool={tool}
-                  shapeKind={shapePreset.kind}
-                  shapeStyle={shapeStyle}
-                  color={color}
-                  penPx={penPx}
-                  highlighterPx={highlighterPx}
-                  eraserPx={eraserPx}
-                  annotations={annotation}
-                  annotationNumbers={entryNumbers}
-                  showInlineNumbers={sidebarOpen && inlineNumbers}
-                  showPageNumbers={sidebarOpen && pageNumbers}
-                  hoverId={hoverId}
-                  scrollRoot={scrollEl}
-                  flashId={flash}
-                  selectedId={selectedShapeId}
-                  onSize={onPageSize}
-                  onSelection={handleSelection}
-                  onItemsChange={handleItemsChange}
-                  onNoteDraft={handleNoteDraft}
-                  onNoteOpen={handleNoteOpen}
-                  onHover={setHoverId}
-                  onBadgeClick={handleBadgeClick}
-                  onSelect={handleSelectShape}
-                  onEditShapeText={openShapeTextEditor}
-                  onToolChange={setTool}
-                />
-              );
-            })}
+            {layoutReady
+              ? Array.from({ length: numPages }, (_, index) => {
+                  const pageNumber = index + 1;
+                  const visible =
+                    pageNumber >= windowStart && pageNumber <= windowEnd;
+                  if (!visible) {
+                    // 窗口外的页面只占位，撑住滚动高度和锚点，不挂画布。
+                    const size = pageSizes[pageNumber] ?? pageSizes[1];
+                    return (
+                      <PdfPagePlaceholder
+                        key={loadNonce + "-" + pageNumber}
+                        pageNumber={pageNumber}
+                        width={(size?.width ?? DEFAULT_PAGE_WIDTH) * zoom}
+                        height={(size?.height ?? DEFAULT_PAGE_HEIGHT) * zoom}
+                      />
+                    );
+                  }
+                  return (
+                    <PdfPage
+                      key={loadNonce + "-" + pageNumber}
+                      pdf={pdfDoc}
+                      pageNumber={pageNumber}
+                      zoom={zoom}
+                      tool={tool}
+                      shapeKind={shapePreset.kind}
+                      shapeStyle={shapeStyle}
+                      color={color}
+                      penPx={penPx}
+                      highlighterPx={highlighterPx}
+                      eraserPx={eraserPx}
+                      annotations={pageAnnotations(store.pages, pageNumber)}
+                      annotationNumbers={entryNumbers}
+                      showInlineNumbers={sidebarOpen && inlineNumbers}
+                      showPageNumbers={sidebarOpen && pageNumbers}
+                      hoverId={hoverId}
+                      scrollRoot={scrollEl}
+                      flashId={flash}
+                      selectedId={selectedShapeId}
+                      onSize={onPageSize}
+                      onSelection={handleSelection}
+                      onItemsChange={handleItemsChange}
+                      onNoteDraft={handleNoteDraft}
+                      onNoteOpen={handleNoteOpen}
+                      onHover={setHoverId}
+                      onBadgeClick={handleBadgeClick}
+                      onSelect={handleSelectShape}
+                      onEditShapeText={openShapeTextEditor}
+                      onToolChange={setTool}
+                    />
+                  );
+                })
+              : null}
           </div>
         </div>
 
