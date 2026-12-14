@@ -12,10 +12,14 @@ use crate::model::{
 
 use super::app_state::{self, AppStateInner};
 use super::error::StorageError;
+use super::fs_repo;
 use super::Storage;
 
 const META_DIR: &str = ".sujian";
 const WORKSPACE_FILE: &str = "workspace.json";
+const DEFAULT_NOTEBOOK_NAME: &str = "我的笔记本";
+const DEFAULT_SECTION_NAME: &str = "默认分区";
+const DEFAULT_PAGE_TITLE: &str = "未命名";
 
 /// Serializes workspace attachment so React StrictMode's double effect and
 /// concurrent open commands cannot initialize the same index twice.
@@ -82,6 +86,54 @@ fn attach_workspace(
     Ok(())
 }
 
+/// Removes a folder that was created by the starter-content seeding.
+///
+/// Only paths returned by `create_notebook` / `create_section` are passed in,
+/// so this never touches a pre-existing node.
+fn discard_starter_dir(storage: &Storage, rel_path: &str) {
+    if let Ok(path) = storage.resolve(rel_path) {
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// Gives a newly initialized workspace a usable starting point: one notebook,
+/// one section and one page, then remembers the page so the editor opens it.
+///
+/// Workspaces that already contain notebooks are left untouched, so opening an
+/// existing folder never adds unexpected content. The created nodes are normal
+/// nodes and can be renamed or deleted like any other.
+fn seed_default_tree(storage: &Storage) -> Result<Option<WorkspaceSettings>, StorageError> {
+    if !fs_repo::read_tree(storage)?.is_empty() {
+        return Ok(None);
+    }
+
+    let notebook = fs_repo::create_notebook(storage, DEFAULT_NOTEBOOK_NAME)?;
+    let section = match fs_repo::create_section(storage, &notebook.rel_path, DEFAULT_SECTION_NAME) {
+        Ok(section) => section,
+        Err(err) => {
+            discard_starter_dir(storage, &notebook.rel_path);
+            return Err(err);
+        }
+    };
+    let page = match fs_repo::create_page(storage, &section.rel_path, Some(DEFAULT_PAGE_TITLE)) {
+        Ok(page) => page,
+        Err(err) => {
+            discard_starter_dir(storage, &notebook.rel_path);
+            return Err(err);
+        }
+    };
+
+    let patch = WorkspaceSettingsPatch {
+        last_open_page: Some(page.rel_path.clone()),
+        selected_path: Some(page.rel_path),
+        expanded_paths: Some(vec![notebook.rel_path, section.rel_path]),
+        ..Default::default()
+    };
+    update_settings(storage, &patch).map(Some)
+}
+
 /// Creates .sujian with workspace.json and the runtime folders.
 fn initialize(
     inner: &AppStateInner,
@@ -121,7 +173,7 @@ fn initialize(
         return Err(err);
     }
 
-    let info = WorkspaceInfo {
+    let mut info = WorkspaceInfo {
         path: display,
         name: workspace.name,
         id: workspace.id,
@@ -130,6 +182,13 @@ fn initialize(
     };
 
     attach_workspace(inner, root, &info)?;
+    if let Ok(storage) = app_state::current(inner) {
+        match seed_default_tree(&storage) {
+            Ok(Some(settings)) => info.settings = settings,
+            Ok(None) => {}
+            Err(err) => eprintln!("sujian: failed to create starter notes: {err}"),
+        }
+    }
     Ok(info)
 }
 
@@ -389,9 +448,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{create, open, update_settings};
-    use crate::model::WorkspaceSettingsPatch;
+    use crate::model::{NodeKind, WorkspaceSettingsPatch};
     use crate::storage::app_state::{self, AppState};
     use crate::storage::error::ErrorCode;
+    use crate::storage::fs_repo;
     use crate::storage::Storage;
 
     fn workspace_folder(temp: &TempDir, name: &str) -> PathBuf {
@@ -437,6 +497,64 @@ mod tests {
     }
 
     #[test]
+    fn creates_starter_notebook_section_and_page() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "第一次使用");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+
+        let created =
+            create(&inner, folder.to_str().expect("utf8"), None).expect("create workspace");
+        let storage = app_state::current(&inner).expect("current storage");
+        let tree = fs_repo::read_tree(&storage).expect("read tree");
+
+        assert_eq!(tree.len(), 1);
+        let notebook = &tree[0];
+        assert_eq!(notebook.name, "我的笔记本");
+        assert_eq!(notebook.sections.len(), 1);
+        let section = &notebook.sections[0];
+        assert_eq!(section.name, "默认分区");
+        assert_eq!(section.pages.len(), 1);
+        let page = &section.pages[0];
+        assert_eq!(page.title, "未命名");
+        assert_eq!(
+            created.settings.selected_path.as_deref(),
+            Some(page.rel_path.as_str())
+        );
+        assert_eq!(
+            created.settings.last_open_page.as_deref(),
+            Some(page.rel_path.as_str())
+        );
+        assert!(created.settings.expanded_paths.contains(&notebook.rel_path));
+        assert!(created.settings.expanded_paths.contains(&section.rel_path));
+
+        // Reopening an existing workspace must not add a second copy.
+        open(&inner, folder.to_str().expect("utf8")).expect("reopen workspace");
+        let storage = app_state::current(&inner).expect("current storage");
+        assert_eq!(fs_repo::read_tree(&storage).expect("read tree").len(), 1);
+    }
+
+    #[test]
+    fn starter_content_can_be_deleted_and_is_not_recreated_on_reopen() {
+        let temp = TempDir::new().expect("temp dir");
+        let folder = workspace_folder(&temp, "删除默认内容");
+        let inner = AppState::init(temp.path().join("config"))
+            .expect("app state")
+            .shared();
+
+        create(&inner, folder.to_str().expect("utf8"), None).expect("create workspace");
+        let storage = app_state::current(&inner).expect("current storage");
+        fs_repo::delete_node(&storage, "我的笔记本", NodeKind::Notebook)
+            .expect("delete starter notebook");
+        assert!(fs_repo::read_tree(&storage).expect("read tree").is_empty());
+
+        open(&inner, folder.to_str().expect("utf8")).expect("reopen workspace");
+        let storage = app_state::current(&inner).expect("current storage");
+        assert!(fs_repo::read_tree(&storage).expect("read tree").is_empty());
+    }
+
+    #[test]
     fn opening_a_plain_folder_initializes_it() {
         let temp = TempDir::new().expect("temp dir");
         let folder = workspace_folder(&temp, "空目录");
@@ -449,6 +567,13 @@ mod tests {
         assert!(folder.join(".sujian").join("workspace.json").is_file());
         assert!(folder.join(".sujian").join("index.db").is_file());
         assert!(app_state::current(&inner).is_ok());
+
+        let storage = app_state::current(&inner).expect("current storage");
+        let tree = fs_repo::read_tree(&storage).expect("read tree");
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "我的笔记本");
+        assert_eq!(tree[0].sections[0].pages.len(), 1);
+        assert!(info.settings.selected_path.is_some());
     }
 
     #[test]
