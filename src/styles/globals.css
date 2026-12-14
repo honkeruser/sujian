@@ -4264,7 +4264,8 @@ button[aria-busy="true"],
   pointer-events: none;
   position: absolute;
   width: 100%;
-  z-index: 34;
+  /* Sit above the docked sidebar so the end dot can land on the number rim. */
+  z-index: 41;
 }
 
 /* PDF 导出弹窗 */
@@ -5019,6 +5020,63 @@ button[aria-busy="true"],
 .sujian-sections-drawer > *,
 .sujian-inspector-drawer > * {
   min-height: 0;
+}
+
+/* 页面列表：上传 PDF 入口的图标、文字与悬停说明。 */
+.pagelist-upload {
+  display: flex;
+}
+
+.pagelist-upload-tip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-menu);
+  color: var(--text-2);
+  left: 10px;
+  opacity: 0;
+  padding: 5px 10px;
+  pointer-events: none;
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  transform: translateY(-3px);
+  transition:
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+  z-index: 96;
+}
+
+.pagelist-upload-tip::before {
+  border: 5px solid transparent;
+  border-bottom-color: var(--border);
+  content: "";
+  position: absolute;
+  /* Point at the center of the upload label; the actions stay pinned right. */
+  right: 97px;
+  top: -10px;
+}
+
+.pagelist-upload-tip b {
+  color: var(--text-1);
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+.pagelist-upload-tip span {
+  color: var(--text-3);
+  display: block;
+  font-size: 10px;
+  line-height: 15px;
+  margin-top: 2px;
+}
+
+.pagelist-upload:hover .pagelist-upload-tip,
+.pagelist-upload:focus-within .pagelist-upload-tip {
+  opacity: 1;
+  transform: none;
 }
 
 @keyframes sujian-drawer-in-left {

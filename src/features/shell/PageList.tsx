@@ -37,6 +37,7 @@ import {
   Printer,
   Search,
   Trash2,
+  Upload,
   X,
   ArrowRightLeft,
 } from "lucide-react";
@@ -325,6 +326,7 @@ export function PageList({ onSelectPage }: PageListProps) {
   const [deleteTarget, setDeleteTarget] = useState<PageNode | null>(null);
   const [moveTarget, setMoveTarget] = useState<PageNode | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const uploadTipId = useId();
   const moveTitleId = useId();
   const pageMenuIndex =
     menu && section
@@ -737,7 +739,7 @@ export function PageList({ onSelectPage }: PageListProps) {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
+      <div className="relative flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
         <div className="flex min-w-0 items-center gap-2">
           <FileText size={14} className="shrink-0 text-tertiary" aria-hidden="true" />
           <span className="truncate text-xs font-medium text-secondary">
@@ -750,20 +752,31 @@ export function PageList({ onSelectPage }: PageListProps) {
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            title={t("pdf.importHint")}
-            aria-label={t("pdf.import")}
-            disabled={!section || pdfImporting}
-            onClick={() => void importPdf()}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {pdfImporting ? (
-              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Download size={14} aria-hidden="true" />
-            )}
-          </button>
+          <div className="pagelist-upload">
+            <button
+              type="button"
+              aria-label={t("pdf.uploadTitle")}
+              aria-describedby={uploadTipId}
+              disabled={!section || pdfImporting}
+              onClick={() => void importPdf()}
+              className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] text-tertiary transition-colors hover:bg-subtle hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {pdfImporting ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload size={14} aria-hidden="true" />
+              )}
+              <span className="whitespace-nowrap">{t("pdf.upload")}</span>
+            </button>
+            <div
+              id={uploadTipId}
+              role="tooltip"
+              className="pagelist-upload-tip"
+            >
+              <b>{t("pdf.uploadTitle")}</b>
+              <span>{t("pdf.uploadHint")}</span>
+            </div>
+          </div>
           <button
             type="button"
             title={t("pageList.addPage")}
@@ -965,10 +978,10 @@ export function PageList({ onSelectPage }: PageListProps) {
                   <Button
                     size="sm"
                     className="mt-2"
-                    leadingIcon={<Download size={15} aria-hidden="true" />}
+                    leadingIcon={<Upload size={15} aria-hidden="true" />}
                     onClick={() => void importPdf()}
                   >
-                    {t("pdf.import")}
+                    {t("pdf.upload")}
                   </Button>
                 </>
               ) : (
