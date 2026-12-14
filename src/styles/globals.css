@@ -4241,6 +4241,12 @@ button[aria-busy="true"],
   background: color-mix(in srgb, currentColor 8%, var(--surface));
 }
 
+.sujian-pdf-ann-badge.kind-note {
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+  border-style: dashed;
+  color: var(--ink-color-orange);
+}
+
 .sujian-pdf-ann-badge.is-linked {
   background: var(--surface);
   box-shadow:
