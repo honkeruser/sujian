@@ -78,9 +78,16 @@ export function PdfLeaderLayer({
 
       for (const entry of targets) {
         const id = escapeAttribute(entry.id);
+        // Follow the prototype: when the page-edge number column is visible,
+        // leaders start there instead of at the inline number inside the text.
+        const badge = pageNumbers
+          ? container.querySelector<HTMLElement>('[data-pdf-badge="' + id + '"]')
+          : null;
         const anchor =
-          container.querySelector<HTMLElement>('[data-pdf-inline="' + id + '"]') ??
-          container.querySelector<HTMLElement>('[data-pdf-badge="' + id + '"]') ??
+          badge ??
+          (inlineNumbers
+            ? container.querySelector<HTMLElement>('[data-pdf-inline="' + id + '"]')
+            : null) ??
           container.querySelector<HTMLElement>('[data-pdf-anchor="' + id + '"]') ??
           container.querySelector<HTMLElement>('[data-pdf-pin="' + id + '"]');
         const card = container.querySelector<HTMLElement>('[data-pdf-card-num="' + id + '"]');
