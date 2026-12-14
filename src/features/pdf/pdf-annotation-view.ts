@@ -5,6 +5,7 @@ import {
   type PdfAnnotationPages,
   type PdfMarkup,
   type PdfNote,
+  type PdfPageAnnotations,
   type PdfSidebarEntry,
   type PdfSidebarFilter,
 } from "./pdf-model";
@@ -134,4 +135,46 @@ export function pageAnchorY(
     return note ? noteAnchorY(note) : 0.5;
   }
   return inkAnchorY(page.items);
+}
+
+/**
+ * 页面右侧编号列的纵向排布：手写、高亮/划线、便签都参与排序，
+ * 相邻编号至少错开 27px，避免重叠。
+ */
+export function pageBadgeTops(
+  annotations: PdfPageAnnotations,
+  numbers: ReadonlyMap<string, number>,
+  pageNumber: number,
+  pageHeight: number,
+): Map<string, number> {
+  const items: { id: string; y: number }[] = [];
+  const inkId = "ink-" + pageNumber;
+  if (annotations.items.length > 0 && numbers.get(inkId)) {
+    items.push({ id: inkId, y: inkAnchorY(annotations.items) * pageHeight });
+  }
+  for (const markup of annotations.markups) {
+    if (!numbers.get(markup.id)) {
+      continue;
+    }
+    items.push({ id: markup.id, y: markupAnchorY(markup) * pageHeight });
+  }
+  // 便签同样需要页边序号，否则引线会退回页内图钉。
+  for (const note of annotations.notes) {
+    if (!numbers.get(note.id)) {
+      continue;
+    }
+    items.push({ id: note.id, y: noteAnchorY(note) * pageHeight });
+  }
+  items.sort((left, right) => left.y - right.y);
+  const tops = new Map<string, number>();
+  let previous = -100;
+  for (const item of items) {
+    let top = Math.max(14, Math.min(pageHeight - 14, item.y));
+    if (top < previous + 27) {
+      top = previous + 27;
+    }
+    previous = top;
+    tops.set(item.id, top);
+  }
+  return tops;
 }

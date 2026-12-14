@@ -54,6 +54,7 @@ import {
   inkAnchorY,
   markupAnchorPoint,
   markupAnchorY,
+  pageBadgeTops,
 } from "./pdf-annotation-view";
 import {
   hitTestItems,
@@ -320,41 +321,10 @@ export function PdfPage({
     });
   }, [annotations.items, selectedId]);
 
-  /**
-   * 页面右侧编号列按纵向位置排序后依次错开 27px，避免相邻标注的编号重叠。
-   * 与原型 v0.6 的 layoutBadges 保持一致。
-   */
-  const pageBadgeTops = useMemo(() => {
-    const items: { id: string; y: number }[] = [];
-    if (annotations.items.length > 0 && annotationNumbers.get("ink-" + pageNumber)) {
-      items.push({ id: "ink-" + pageNumber, y: inkAnchor * display.height });
-    }
-    for (const markup of annotations.markups) {
-      if (!annotationNumbers.get(markup.id)) {
-        continue;
-      }
-      items.push({ id: markup.id, y: markupAnchorY(markup) * display.height });
-    }
-    items.sort((left, right) => left.y - right.y);
-    const tops = new Map<string, number>();
-    let previous = -100;
-    for (const item of items) {
-      let top = Math.max(14, Math.min(display.height - 14, item.y));
-      if (top < previous + 27) {
-        top = previous + 27;
-      }
-      previous = top;
-      tops.set(item.id, top);
-    }
-    return tops;
-  }, [
-    annotationNumbers,
-    annotations.items.length,
-    annotations.markups,
-    display.height,
-    inkAnchor,
-    pageNumber,
-  ]);
+  const badgeTops = useMemo(
+    () => pageBadgeTops(annotations, annotationNumbers, pageNumber, display.height),
+    [annotations, annotationNumbers, display.height, pageNumber],
+  );
 
   useEffect(() => {
     if (!page || !shouldRender || !canvasRef.current) {
@@ -1147,7 +1117,7 @@ export function PdfPage({
               data-pdf-badge={"ink-" + pageNumber}
               style={{
                 top:
-                  (pageBadgeTops.get("ink-" + pageNumber) ??
+                  (badgeTops.get("ink-" + pageNumber) ??
                     inkAnchor * display.height) + "px",
               }}
               title={t("pdf.locate")}
@@ -1181,7 +1151,7 @@ export function PdfPage({
                 data-pdf-badge={markup.id}
                 style={{
                   top:
-                    (pageBadgeTops.get(markup.id) ??
+                    (badgeTops.get(markup.id) ??
                       markupAnchorY(markup) * display.height) + "px",
                   borderColor: PDF_MARKUP_STROKE[markup.color],
                   color: PDF_MARKUP_STROKE[markup.color],
@@ -1195,6 +1165,38 @@ export function PdfPage({
                 onClick={(event) => {
                   event.stopPropagation();
                   onBadgeClick(markup.id);
+                }}
+              >
+                {number}
+              </button>
+            );
+          })}
+          {annotations.notes.map((note) => {
+            const number = annotationNumbers.get(note.id);
+            if (!number) {
+              return null;
+            }
+            return (
+              <button
+                key={note.id}
+                type="button"
+                className={
+                  "sujian-pdf-ann-badge kind-note" +
+                  (hoverId === note.id ? " is-linked" : "")
+                }
+                data-pdf-badge={note.id}
+                style={{
+                  top: (badgeTops.get(note.id) ?? note.y * display.height) + "px",
+                }}
+                title={t("pdf.locate") + " · " + t("pdf.kind.note")}
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseEnter={() => onHover(note.id)}
+                onMouseLeave={() => onHover(null)}
+                onFocus={() => onHover(note.id)}
+                onBlur={() => onHover(null)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onBadgeClick(note.id);
                 }}
               >
                 {number}

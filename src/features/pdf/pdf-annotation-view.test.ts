@@ -8,6 +8,7 @@ import {
   filterSidebarEntries,
   markupAnchorPoint,
   markupAnchorY,
+  pageBadgeTops,
   pageAnchorY,
   sidebarStats,
 } from "./pdf-annotation-view";
@@ -154,5 +155,14 @@ describe("pdf annotation sidebar", () => {
         resolved: false,
       }),
     ).toBe(0.5);
+  });
+
+  it("页边序号也包含便签，引线才能从页面边缘出发", () => {
+    const entries = sidebarEntries(pages);
+    const numbers = annotationNumbers(filterSidebarEntries(entries, "all", false));
+    const tops = pageBadgeTops(pages["1"]!, numbers, 1, 1000);
+
+    expect([...tops.keys()]).toEqual(["markup-text", "note-1"]);
+    expect(tops.get("note-1")).toBeCloseTo(620);
   });
 });
